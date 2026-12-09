@@ -1,0 +1,95 @@
+name: Test and deploy to netcup
+
+# Pull requests run the tests. Pushes to main also publish the app.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('test-{0}', github.ref) || 'deploy' }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check PHP syntax
+        run: for f in src/*.php public/api/*.php; do php -l "$f"; done
+      - run: npm test
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      NETCUP_HOST: ${{ secrets.NETCUP_HOST }}
+      NETCUP_USER: ${{ secrets.NETCUP_USER }}
+      NETCUP_PORT: ${{ vars.NETCUP_PORT || '22' }}
+      # Folder on the server that holds the app. The subdomain's document root must be <this>/public.
+      APP_DIR: ${{ vars.PANTRY_APP_DIR }}
+      APP_URL: ${{ vars.PANTRY_URL }}
+      PANTRY_PASSWORD: ${{ secrets.PANTRY_PASSWORD }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the settings
+        run: |
+          for v in NETCUP_HOST NETCUP_USER APP_DIR PANTRY_PASSWORD; do
+            if [ -z "${!v}" ]; then echo "::error::$v is missing. See README, section Deploy."; exit 1; fi
+          done
+          case "$APP_DIR" in
+            ""|"/"|"."|"./"|"~"|"~/"|*".."*) echo "::error::PANTRY_APP_DIR looks unsafe: '$APP_DIR'"; exit 1;;
+          esac
+          if [ -z "$ANTHROPIC_API_KEY" ]; then echo "::warning::ANTHROPIC_API_KEY is not set: photo reading and AI recipes will be off."; fi
+
+      - name: Package
+        run: |
+          # Only the password's hash goes to the server. The AI key is stored in config.php (mode 600, outside the web root).
+          php -r 'echo "<?php\nreturn " . var_export([
+            "password_hash" => password_hash(getenv("PANTRY_PASSWORD"), PASSWORD_DEFAULT),
+            "session_days" => 60,
+            "anthropic_key" => getenv("ANTHROPIC_API_KEY") ?: "",
+          ], true) . ";\n";' > config.php
+          tar -czf app.tgz public src config.php
+
+      - name: Set up SSH
+        env:
+          NETCUP_SSH_KEY: ${{ secrets.NETCUP_SSH_KEY }}
+          NETCUP_KNOWN_HOSTS: ${{ secrets.NETCUP_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$NETCUP_SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$NETCUP_KNOWN_HOSTS" > ~/.ssh/known_hosts && chmod 644 ~/.ssh/known_hosts
+
+      - name: Upload and publish
+        run: |
+          scp -P "$NETCUP_PORT" -o BatchMode=yes app.tgz "$NETCUP_USER@$NETCUP_HOST:pantry-app.tgz"
+          # Replace code only. data/ (the database) and hidden files such as .well-known are left alone.
+          ssh -p "$NETCUP_PORT" -o BatchMode=yes "$NETCUP_USER@$NETCUP_HOST" "set -e
+            mkdir -p \"$APP_DIR/data\" \"$APP_DIR/public\"
+            cd \"$APP_DIR\"
+            rm -rf src public/api public/js public/css public/index.html
+            tar -xzf ~/pantry-app.tgz -C .
+            rm -f ~/pantry-app.tgz
+            chmod 700 data
+            chmod 600 config.php
+            printf 'Require all denied\n' > data/.htaccess"
+
+      - name: Check the live app
+        if: ${{ vars.PANTRY_URL != '' }}
+        run: |
+          sleep 3
+          code=$(curl -sS -o body.txt -w '%{http_code}' "$APP_URL/api/me" || true)
+          echo "GET /api/me -> HTTP $code"
+          head -c 600 body.txt; echo
+          if [ "$code" != 200 ] || ! grep -q '"loggedIn":false' body.txt; then
+            echo "::error::The app didn't answer as expected. See the response above."
+            exit 1
+          fi

@@ -1,0 +1,18 @@
+# Pantry
+
+Oskar's household stock, recipe and weekly dinner app, at pantry.oskarlevinson.co. Used by Oskar and his partner
+(one shared password). Read README.md for how it works and deploys.
+
+- Same stack and look as the finance app: PHP 8.1+ with SQLite on netcup shared hosting (no long-running server),
+  vanilla JS, no build step, no dependencies. Dark first, Bricolage Grotesque headlines, Geist body, Geist Mono labels,
+  violet accent only for small details.
+- The page's Content-Security-Policy blocks inline styles and scripts: no `style=""` attributes or `<style>` in markup
+  (set widths from JS via the CSSOM), no inline handlers.
+- The Anthropic API key lives only in server-side config.php. The browser never sees it. Everything from Claude is
+  cleaned in `Ai::clean*` and shown for review before it changes stock; nothing the AI says is trusted as stock.
+- Ingredient matching is deliberately conservative (`Inv::key`, `Inv::ALIASES`): same name after lowercasing,
+  singularising and a short alias list. A near miss shows up as "need X" instead of being guessed.
+- Spices and anything without a tracked amount are have / don't-have. Units: g, kg, ml, dl, l, tbsp, tsp, pieces;
+  anything else (cloves, bunch) counts as "present is enough".
+- Never commit config.php or data/.
+- `npm test` starts the real app on a throwaway database with a fake AI service (tests/fake-ai.php).

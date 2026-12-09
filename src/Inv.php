@@ -1,0 +1,251 @@
+<?php
+declare(strict_types=1);
+
+/** Stock maths: naming, units, "do I have enough", and planning against what's on the shelves. */
+final class Inv
+{
+    /** unit => [dimension, factor to the dimension's base]. g, ml and pieces are the bases. */
+    public const UNITS = [
+        'g' => ['m', 1], 'kg' => ['m', 1000],
+        'ml' => ['v', 1], 'dl' => ['v', 100], 'l' => ['v', 1000], 'tbsp' => ['v', 15], 'tsp' => ['v', 5],
+        'pcs' => ['c', 1],
+    ];
+    public const LOCATIONS = ['fridge', 'freezer', 'pantry', 'spice'];
+    /** Never needs to be in stock. */
+    private const ALWAYS = ['water'];
+    private const DROP_WORDS = ['fresh', 'large', 'small', 'medium', 'big', 'chopped', 'diced', 'sliced', 'finely', 'roughly', 'organic', 'bio', 'a', 'of', 'the'];
+    private const ALIASES = [
+        'spring onion' => 'scallion', 'green onion' => 'scallion', 'coriander' => 'cilantro', 'aubergine' => 'eggplant',
+        'courgette' => 'zucchini', 'rocket' => 'arugula', 'capsicum' => 'bell pepper', 'prawn' => 'shrimp',
+        'chickpea' => 'chickpea', 'garbanzo bean' => 'chickpea', 'mince' => 'minced beef', 'ground beef' => 'minced beef',
+        'beef mince' => 'minced beef', 'double cream' => 'cream', 'heavy cream' => 'cream', 'whipping cream' => 'cream',
+        'plain flour' => 'flour', 'all purpose flour' => 'flour', 'caster sugar' => 'sugar', 'white sugar' => 'sugar',
+        'tin tomato' => 'canned tomato', 'tinned tomato' => 'canned tomato', 'chopped tomato' => 'canned tomato',
+        'extra virgin olive oil' => 'olive oil', 'natural yogurt' => 'yogurt', 'yoghurt' => 'yogurt', 'greek yogurt' => 'yogurt',
+        'whole milk' => 'milk', 'skimmed milk' => 'milk', 'semi skimmed milk' => 'milk', 'low fat milk' => 'milk', 'full fat milk' => 'milk',
+        'sea salt' => 'salt', 'black pepper' => 'pepper', 'egg' => 'egg',
+    ];
+    private const UNIT_WORDS = [
+        'gram' => 'g', 'gramm' => 'g', 'grams' => 'g', 'gr' => 'g', 'kilo' => 'kg', 'kilogram' => 'kg',
+        'milliliter' => 'ml', 'millilitre' => 'ml', 'deciliter' => 'dl', 'decilitre' => 'dl', 'liter' => 'l', 'litre' => 'l',
+        'tablespoon' => 'tbsp', 'tbs' => 'tbsp', 'el' => 'tbsp', 'teaspoon' => 'tsp', 'tl' => 'tsp',
+        'piece' => 'pcs', 'pieces' => 'pcs', 'pc' => 'pcs', 'x' => 'pcs', 'stk' => 'pcs', 'st' => 'pcs',
+    ];
+
+    // ---------- names and units ----------
+
+    public static function key(string $name): string
+    {
+        $n = mb_strtolower($name);
+        $n = preg_replace('/\([^)]*\)/u', ' ', $n);
+        $n = preg_replace('/[^\p{L}\p{N}]+/u', ' ', $n);
+        $out = [];
+        foreach (preg_split('/\s+/u', trim($n)) as $t) {
+            if ($t === '' || in_array($t, self::DROP_WORDS, true)) continue;
+            $out[] = self::singular($t);
+        }
+        $k = implode(' ', $out);
+        return self::ALIASES[$k] ?? $k;
+    }
+
+    private static function singular(string $t): string
+    {
+        $len = mb_strlen($t);
+        if ($len > 4 && str_ends_with($t, 'ies')) return mb_substr($t, 0, -3) . 'y';
+        if ($len > 4 && str_ends_with($t, 'oes')) return mb_substr($t, 0, -2);
+        if ($len > 3 && str_ends_with($t, 's') && !preg_match('/(ss|us|is)$/u', $t)) return mb_substr($t, 0, -1);
+        return $t;
+    }
+
+    /** Canonical unit: one of UNITS, '' for none, or 'x' for things like cloves or bunches that aren't tracked by amount. */
+    public static function unit(string $u): string
+    {
+        $u = mb_strtolower(trim($u), 'UTF-8');
+        $u = rtrim($u, '.');
+        if ($u === '') return 'pcs';
+        $u = self::UNIT_WORDS[$u] ?? $u;
+        return isset(self::UNITS[$u]) ? $u : 'x';
+    }
+
+    /** What to store for a unit the person typed: a known unit, or '' for pieces. Odd units are kept out of stock. */
+    public static function stockUnit(string $u): string
+    {
+        $c = self::unit($u);
+        return $c === 'pcs' || $c === 'x' ? '' : $c;
+    }
+
+    public static function guessLocation(string $name): string
+    {
+        $k = self::key($name);
+        $has = fn(array $words) => (bool) array_filter($words, fn($w) => str_contains(" $k ", " $w "));
+        if ($has(['salt', 'pepper', 'paprika', 'cumin', 'oregano', 'thyme', 'rosemary', 'basil', 'cinnamon', 'chili', 'curry', 'turmeric', 'nutmeg', 'cardamom', 'coriander', 'ginger powder', 'bay leaf', 'saffron', 'garam masala', 'vanilla'])) return 'spice';
+        if ($has(['frozen', 'ice cream', 'ice'])) return 'freezer';
+        if ($has(['milk', 'cream', 'butter', 'cheese', 'yogurt', 'quark', 'egg', 'chicken', 'beef', 'pork', 'fish', 'salmon', 'bacon', 'ham', 'sausage', 'spinach', 'lettuce', 'salad', 'mushroom', 'tofu', 'cucumber', 'zucchini', 'broccoli', 'cabbage', 'celery', 'leek', 'herb', 'parsley', 'cilantro', 'dill', 'mozzarella', 'feta', 'hummus', 'shrimp', 'turkey', 'lamb', 'minced beef'])) return 'fridge';
+        return 'pantry';
+    }
+
+    // ---------- stock as a map ----------
+
+    /** key => [name, dims => [m|v|c => base amount], unknown => bool, expires => ?date, ids => []] */
+    public static function stockMap(): array
+    {
+        $map = [];
+        foreach (Db::all('SELECT * FROM items') as $r) {
+            $s = &$map[$r['key']];
+            $s ??= ['name' => $r['name'], 'dims' => [], 'unknown' => false, 'expires' => null, 'ids' => []];
+            $s['ids'][] = (int) $r['id'];
+            if ($r['qty'] === null) {
+                $s['unknown'] = true;
+            } else {
+                $c = self::unit((string) $r['unit']);
+                [$dim, $mult] = self::UNITS[$c] ?? ['c', 1];
+                $s['dims'][$dim] = ($s['dims'][$dim] ?? 0) + (float) $r['qty'] * $mult;
+            }
+            if ($r['expires'] && ($s['expires'] === null || $r['expires'] < $s['expires'])) {
+                $s['expires'] = $r['expires'];
+            }
+            unset($s);
+        }
+        return $map;
+    }
+
+    /** Is this ingredient covered? [status ok|short|missing, short qty in the ingredient's own unit]. */
+    public static function need(array $stock, array $ing, float $scale): array
+    {
+        $k = self::key((string) $ing['name']);
+        if ($k === '' || in_array($k, self::ALWAYS, true)) return ['ok', 0.0];
+        $q = $ing['qty'] ?? null;
+        if (!isset($stock[$k])) return ['missing', $q === null ? 0.0 : (float) $q * $scale];
+        $u = self::unit((string) ($ing['unit'] ?? ''));
+        if ($q === null || !isset(self::UNITS[$u])) return ['ok', 0.0];
+        [$dim, $mult] = self::UNITS[$u];
+        if (!isset($stock[$k]['dims'][$dim])) return ['ok', 0.0]; // only other units, or amount not tracked
+        $need = (float) $q * $scale * $mult;
+        $have = $stock[$k]['dims'][$dim];
+        if ($have + 1e-6 >= $need) return ['ok', 0.0];
+        return ['short', ($need - $have) / $mult];
+    }
+
+    /** Simulate cooking: subtract what the shelves hold. */
+    public static function take(array &$stock, array $ing, float $scale): void
+    {
+        $k = self::key((string) $ing['name']);
+        $q = $ing['qty'] ?? null;
+        $u = self::unit((string) ($ing['unit'] ?? ''));
+        if (!isset($stock[$k]) || $q === null || !isset(self::UNITS[$u])) return;
+        [$dim, $mult] = self::UNITS[$u];
+        if (isset($stock[$k]['dims'][$dim])) {
+            $stock[$k]['dims'][$dim] = max(0.0, $stock[$k]['dims'][$dim] - (float) $q * $scale * $mult);
+        }
+    }
+
+    /** How well a recipe fits the stock right now. */
+    public static function evaluate(array $recipe, float $portions, array $stock, ?string $today = null): array
+    {
+        $today ??= date('Y-m-d');
+        $soon = date('Y-m-d', strtotime($today . ' +4 days'));
+        $scale = $portions / max(1, (int) $recipe['portions']);
+        $rows = [];
+        $total = $ok = 0;
+        $missing = [];
+        $expiring = [];
+        foreach ($recipe['ingredients'] as $ing) {
+            $k = self::key((string) $ing['name']);
+            if ($k === '' || in_array($k, self::ALWAYS, true)) continue;
+            [$status, $short] = self::need($stock, $ing, $scale);
+            $total++;
+            $row = $ing + ['status' => $status, 'short' => round($short, 1)];
+            if ($status === 'ok') {
+                $ok++;
+                $exp = $stock[$k]['expires'] ?? null;
+                if ($exp !== null && $exp <= $soon) {
+                    $expiring[] = ['name' => $ing['name'], 'expires' => $exp];
+                    $row['expires'] = $exp;
+                }
+            } else {
+                $missing[] = ['name' => $ing['name'], 'status' => $status, 'short' => round($short, 1), 'unit' => $ing['unit'] ?? ''];
+            }
+            $rows[] = $row;
+        }
+        $coverage = $total ? $ok / $total : 1.0;
+        return [
+            'ingredients' => $rows,
+            'total' => $total,
+            'have' => $ok,
+            'missing' => $missing,
+            'expiring' => $expiring,
+            'score' => round($coverage * 100 + 15 * count($expiring) - 2 * count($missing), 1),
+        ];
+    }
+
+    // ---------- the real shelves ----------
+
+    /** Take cooked amounts out of the real stock, earliest expiry first. Returns what changed. */
+    public static function consume(array $ing, float $scale): ?array
+    {
+        $q = $ing['qty'] ?? null;
+        $u = self::unit((string) ($ing['unit'] ?? ''));
+        $k = self::key((string) $ing['name']);
+        if ($k === '' || in_array($k, self::ALWAYS, true)) return null;
+        $rows = Db::all('SELECT * FROM items WHERE key = ? ORDER BY expires IS NULL, expires, id', [$k]);
+        if (!$rows) return ['name' => $ing['name'], 'note' => 'not in stock'];
+        if ($q === null || !isset(self::UNITS[$u])) return null;
+        [$dim, $mult] = self::UNITS[$u];
+        $left = (float) $q * $scale * $mult;
+        $used = 0.0;
+        $removed = false;
+        foreach ($rows as $r) {
+            if ($left <= 1e-6) break;
+            if ($r['qty'] === null) continue;
+            [$rdim, $rmult] = self::UNITS[self::unit((string) $r['unit'])] ?? ['c', 1];
+            if ($rdim !== $dim) continue;
+            $have = (float) $r['qty'] * $rmult;
+            $take = min($have, $left);
+            $left -= $take;
+            $used += $take;
+            $remain = ($have - $take) / $rmult;
+            if ($remain <= 1e-6) {
+                Db::run('DELETE FROM items WHERE id = ?', [$r['id']]);
+                $removed = true;
+            } else {
+                Db::run("UPDATE items SET qty = ?, updated_at = datetime('now') WHERE id = ?", [round($remain, 2), $r['id']]);
+            }
+        }
+        if ($used <= 0) return null;
+        return ['name' => $ing['name'], 'used' => round($used / $mult, 1), 'unit' => $ing['unit'] ?? '', 'removed' => $removed];
+    }
+
+    /** Add stock, merging into an existing line with the same name, place and unit. */
+    public static function addItem(string $name, ?float $qty, string $unit, string $location, ?string $expires): int
+    {
+        $name = trim(mb_substr($name, 0, 80));
+        $unit = self::stockUnit($unit);
+        $key = self::key($name);
+        if ($key === '') throw new HttpError(400, 'Give the item a name.');
+        if (!in_array($location, self::LOCATIONS, true)) $location = self::guessLocation($name);
+        if ($location === 'spice') $qty = null;
+        if ($qty !== null && $qty <= 0) $qty = null;
+        $same = Db::one(
+            'SELECT * FROM items WHERE key = ? AND location = ? AND unit = ? AND ((qty IS NULL) = (? IS NULL)) AND COALESCE(expires, \'\') = COALESCE(?, \'\')',
+            [$key, $location, $unit, $qty, $expires]
+        );
+        if ($same && $qty !== null) {
+            Db::run("UPDATE items SET qty = qty + ?, updated_at = datetime('now') WHERE id = ?", [$qty, $same['id']]);
+            return (int) $same['id'];
+        }
+        if ($same) return (int) $same['id'];
+        return Db::insert('INSERT INTO items (name, key, location, qty, unit, expires) VALUES (?, ?, ?, ?, ?, ?)', [$name, $key, $location, $qty, $unit, $expires]);
+    }
+
+    /** Nicest unit for a base amount, for the shopping list. */
+    public static function show(float $base, string $dim, string $unit): array
+    {
+        if ($dim === 'm') return $base >= 1000 ? [round($base / 1000, 2), 'kg'] : [round($base / 10) * 10 ?: round($base, 1), 'g'];
+        if ($dim === 'v') {
+            [, $mult] = self::UNITS[$unit] ?? ['v', 1];
+            if (in_array($unit, ['tbsp', 'tsp', 'dl'], true)) return [round($base / $mult, 1), $unit];
+            return $base >= 1000 ? [round($base / 1000, 2), 'l'] : [round($base / 10) * 10 ?: round($base, 1), 'ml'];
+        }
+        return [ceil($base - 1e-6), ''];
+    }
+}

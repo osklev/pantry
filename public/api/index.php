@@ -1,0 +1,35 @@
+<?php
+declare(strict_types=1);
+
+require dirname(__DIR__, 2) . '/src/bootstrap.php';
+
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+
+$method = $_SERVER['REQUEST_METHOD'];
+$path = $_GET['r'] ?? (parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH) ?: '/');
+$path = preg_replace('#^.*?/api#', '', $path);
+
+try {
+    if ($problem = setup_problem()) {
+        throw new HttpError(500, 'Server setup: ' . $problem);
+    }
+    Auth::start();
+    // Cross-site requests can't set custom headers; with SameSite=Strict cookies this blocks CSRF.
+    if ($method !== 'GET' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'pantry') {
+        throw new HttpError(403, 'Missing request header.');
+    }
+    $raw = file_get_contents('php://input') ?: '';
+    $body = $raw !== '' ? json_decode($raw, true, 64, JSON_THROW_ON_ERROR) : [];
+    echo json_encode(Api::handle($method, $path, $_GET, is_array($body) ? $body : []), JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
+} catch (HttpError $e) {
+    http_response_code($e->status);
+    echo json_encode(['error' => $e->getMessage()]);
+} catch (JsonException $e) {
+    http_response_code(400);
+    echo json_encode(['error' => 'Bad request.']);
+} catch (Throwable $e) {
+    error_log('pantry: ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
+    http_response_code(500);
+    echo json_encode(['error' => 'Something went wrong on the server.']);
+}

@@ -1,0 +1,109 @@
+<?php
+declare(strict_types=1);
+
+final class Db
+{
+    private static ?PDO $pdo = null;
+
+    public static function pdo(): PDO
+    {
+        if (self::$pdo) {
+            return self::$pdo;
+        }
+        $pdo = new PDO('sqlite:' . DATA_DIR . '/pantry.db', null, null, [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        ]);
+        $pdo->exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+        self::$pdo = $pdo;
+        self::migrate($pdo);
+        return $pdo;
+    }
+
+    public static function all(string $sql, array $args = []): array
+    {
+        $st = self::pdo()->prepare($sql);
+        $st->execute($args);
+        return $st->fetchAll();
+    }
+
+    public static function one(string $sql, array $args = []): ?array
+    {
+        $st = self::pdo()->prepare($sql);
+        $st->execute($args);
+        $row = $st->fetch();
+        return $row === false ? null : $row;
+    }
+
+    public static function run(string $sql, array $args = []): int
+    {
+        $st = self::pdo()->prepare($sql);
+        $st->execute($args);
+        return $st->rowCount();
+    }
+
+    public static function insert(string $sql, array $args = []): int
+    {
+        self::run($sql, $args);
+        return (int) self::pdo()->lastInsertId();
+    }
+
+    public static function meta(string $key, ?string $default = null): ?string
+    {
+        $r = self::one('SELECT value FROM meta WHERE key = ?', [$key]);
+        return $r ? $r['value'] : $default;
+    }
+
+    public static function setMeta(string $key, string $value): void
+    {
+        self::run('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [$key, $value]);
+    }
+
+    private static function migrate(PDO $pdo): void
+    {
+        $version = (int) $pdo->query('PRAGMA user_version')->fetchColumn();
+        if ($version < 1) {
+            $pdo->exec("
+                CREATE TABLE items (
+                    id INTEGER PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    key TEXT NOT NULL,
+                    location TEXT NOT NULL CHECK (location IN ('fridge','freezer','pantry','spice')),
+                    qty REAL,                       -- NULL = have it, amount not tracked (spices, staples)
+                    unit TEXT NOT NULL DEFAULT '',
+                    expires TEXT,
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );
+                CREATE INDEX items_key ON items(key);
+                CREATE TABLE recipes (
+                    id INTEGER PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    source TEXT NOT NULL DEFAULT 'own',   -- starter | own | ai
+                    portions INTEGER NOT NULL DEFAULT 2,
+                    minutes INTEGER,
+                    ingredients TEXT NOT NULL,            -- JSON [{name, qty, unit}]
+                    steps TEXT NOT NULL DEFAULT '[]',     -- JSON [string]
+                    note TEXT NOT NULL DEFAULT '',
+                    saved INTEGER NOT NULL DEFAULT 1,     -- 0 = a suggestion not kept yet
+                    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );
+                CREATE TABLE plan (
+                    id INTEGER PRIMARY KEY,
+                    date TEXT NOT NULL UNIQUE,
+                    recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+                    portions INTEGER NOT NULL,
+                    cooked_at TEXT
+                );
+                CREATE TABLE shopping (
+                    id INTEGER PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    qty REAL,
+                    unit TEXT NOT NULL DEFAULT ''
+                );
+                CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                PRAGMA user_version = 1;
+            ");
+            Seed::recipes();
+        }
+    }
+}
