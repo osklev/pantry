@@ -1,4 +1,5 @@
 // Pantry: a small single-page app. Vanilla JS, no build step.
+import { lang, setLang, locale, uLabel } from './i18n.js';
 
 const $app = document.getElementById('app');
 const state = { settings: { portions: 3, meals: 5, household: '', ai: false }, stockFilter: 'all', stockSearch: '', ideas: [], wish: '', anchors: [] };
@@ -9,7 +10,7 @@ const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
 const today = () => iso(new Date());
 const daysUntil = (date) => Math.round((new Date(`${date}T12:00:00`) - new Date(`${today()}T12:00:00`)) / 86400000);
 const num = (n) => String(Math.round(n * 100) / 100);
-const amount = (qty, unit) => (qty == null ? '' : `${num(qty)}${unit ? ' ' + unit : ''}`.trim());
+const amount = (qty, unit) => (qty == null ? '' : `${num(qty)}${unit ? ' ' + uLabel(unit, qty) : ''}`.trim());
 const LOC = { fridge: 'Fridge', freezer: 'Freezer', pantry: 'Pantry', spice: 'Spices' };
 const UNITS = ['', 'g', 'kg', 'ml', 'dl', 'l'];
 
@@ -55,19 +56,23 @@ function sheet(html, mount) {
 }
 
 /** "2 eggs", "500 g flour", "1,5 l milk", "3 cloves garlic", "salt". */
-const LINE = /^\s*(\d+(?:[.,]\d+)?)\s*(kg|g|ml|dl|l|pcs|pc|x|tbsp|tsp|cloves?|bunch(?:es)?|cans?|packs?|pinch|slices?)?\b\.?\s*(?:of\s+)?(.+)$/i;
+const LINE = /^\s*(\d+(?:[.,]\d+)?)\s*(kg|g|ml|dl|l|pcs|pc|x|stycken|styck|st|tbsp|tsp|msk|tsk|krm|cloves?|klyftor|klyfta|bunch(?:es)?|knippen|knippe|cans?|burkar|burk|packs?|förp|paket|pinch|nypa|slices?|skivor|skiva)?(?![\p{L}])\.?\s*(?:(?:of|av)\s+)?(.+)$/iu;
 function parseLine(line) {
   const t = line.trim();
   if (!t) return null;
   const m = t.match(LINE);
   if (!m) return { name: t, qty: null, unit: '' };
   let unit = (m[2] || '').toLowerCase();
-  if (['pcs', 'pc', 'x'].includes(unit)) unit = '';
-  if (/^cloves?$/.test(unit)) unit = 'clove';
-  if (/^bunch/.test(unit)) unit = 'bunch';
-  if (/^cans?$/.test(unit)) unit = 'can';
-  if (/^packs?$/.test(unit)) unit = 'pack';
-  if (/^slices?$/.test(unit)) unit = 'slice';
+  if (['pcs', 'pc', 'x', 'st', 'styck', 'stycken'].includes(unit)) unit = '';
+  if (unit === 'msk') unit = 'tbsp';
+  if (unit === 'tsk') unit = 'tsp';
+  if (unit === 'krm') unit = 'ml';
+  if (/^(cloves?|klyfta|klyftor)$/.test(unit)) unit = 'clove';
+  if (/^(bunch|knippe)/.test(unit)) unit = 'bunch';
+  if (/^(cans?|burk|burkar)$/.test(unit)) unit = 'can';
+  if (/^(packs?|förp|paket)$/.test(unit)) unit = 'pack';
+  if (/^(pinch|nypa)$/.test(unit)) unit = 'pinch';
+  if (/^(slices?|skiva|skivor)$/.test(unit)) unit = 'slice';
   return { name: m[3].trim(), qty: parseFloat(m[1].replace(',', '.')), unit };
 }
 /** CSV (name,location,qty,unit,expires; header optional) -> items for the review screen. */
@@ -111,12 +116,13 @@ function expiryTag(date) {
   if (n < 0) return `<span class="tag bad">expired</span>`;
   if (n === 0) return `<span class="tag bad">today</span>`;
   if (n <= 3) return `<span class="tag warn">${n} d</span>`;
-  return `<span class="tag">${new Date(`${date}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span>`;
+  return `<span class="tag">${new Date(`${date}T12:00:00`).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })}</span>`;
 }
 
 // ---------- boot ----------
 async function boot() {
   state.settings = await api('/settings');
+  setLang(state.settings.lang);
   route();
 }
 
@@ -432,7 +438,7 @@ async function recipeSheet(id, opts = {}) {
     <div><h2>${esc(r.title)}</h2>
     <p class="muted">${r.minutes ? r.minutes + ' min · ' : ''}${c.portions} portions · ${r.source === 'ai' ? 'from Claude' : r.source === 'starter' ? 'starter recipe' : 'yours'}</p></div>
     ${r.note ? `<div class="note">${esc(r.note)}</div>` : ''}
-    <div>${c.ingredients.map((i) => `<div class="ing"><span class="mark">${mark(i)}</span><span>${esc(i.name)}${i.status === 'short' ? ` <span class="warn">(short ${esc(num(i.short))} ${esc(i.unit)})</span>` : ''}${i.expires ? ' <span class="tag accent">use soon</span>' : ''}</span><span class="q">${esc(i.qty == null ? '' : amount(Math.round(i.qty * sc * 10) / 10, i.unit))}</span></div>`).join('')}</div>
+    <div>${c.ingredients.map((i) => `<div class="ing"><span class="mark">${mark(i)}</span><span>${esc(i.name)}${i.status === 'short' ? ` <span class="warn">(short ${esc(num(i.short))} ${esc(uLabel(i.unit, i.short))})</span>` : ''}${i.expires ? ' <span class="tag accent">use soon</span>' : ''}</span><span class="q">${esc(i.qty == null ? '' : amount(Math.round(i.qty * sc * 10) / 10, i.unit))}</span></div>`).join('')}</div>
     ${r.steps.length ? `<ol class="steps">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
     <div class="sticky-actions">
       ${planId ? '<button class="btn primary" id="replace">Replace this dinner</button>' : '<button class="btn primary" id="plan">Add to this week</button>'}
@@ -630,6 +636,7 @@ async function viewMore() {
   shell('more', `
     <h1>More</h1>
     <form id="set" class="card stack">
+      <label class="field">Language<select id="lang"><option value="sv" ${lang() === 'sv' ? 'selected' : ''}>Svenska</option><option value="en" ${lang() === 'en' ? 'selected' : ''}>English</option></select></label>
       <label class="field">Who you cook for (Claude uses this)<input type="text" name="household" maxlength="300" value="${esc(st.household)}"></label>
       <label class="field">Dinners per week<input type="number" name="meals" min="1" max="7" value="${st.meals}"></label>
       <label class="field">Portions per dinner (a baby counts as about half)<input type="number" name="portions" min="1" max="12" value="${st.portions}"></label>
@@ -645,6 +652,12 @@ async function viewMore() {
     e.preventDefault();
     attempt(async () => { state.settings = await api('/settings', { method: 'PUT', body: { household: e.target.household.value, portions: +e.target.portions.value, meals: +e.target.meals.value } }); toast('Saved'); });
   };
+  document.getElementById('lang').onchange = (e) => attempt(async () => {
+    state.settings = await api('/settings', { method: 'PUT', body: { lang: e.target.value } });
+    setLang(state.settings.lang);
+    state.ideas = []; state.anchors = [];
+    viewMore();
+  });
   document.getElementById('newr').onclick = () => recipeEditor(null, viewMore);
   $app.querySelectorAll('[data-r]').forEach((b) => (b.onclick = () => recipeSheet(+b.dataset.r, { onChange: viewMore })));
   document.getElementById('backup').onclick = () => attempt(async () => {
@@ -658,7 +671,7 @@ async function viewMore() {
 }
 
 function recipeEditor(r, onChange) {
-  const ingText = (r?.ingredients || []).map((i) => `${i.qty != null ? num(i.qty) + (i.unit ? ' ' + i.unit : '') + ' ' : ''}${i.name}`).join('\n');
+  const ingText = (r?.ingredients || []).map((i) => `${i.qty != null ? num(i.qty) + (i.unit ? ' ' + uLabel(i.unit, i.qty) : '') + ' ' : ''}${i.name}`).join('\n');
   sheet(`
     <h2>${r ? 'Edit recipe' : 'New recipe'}</h2>
     <form id="f" class="stack">

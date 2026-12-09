@@ -36,6 +36,14 @@ try {
     assert.equal(res.status, 403);
   });
 
+  await test('a new household starts in Swedish with Swedish starter recipes', async () => {
+    assert.equal((await ok('/settings')).lang, 'sv');
+    assert.ok((await ok('/recipes')).some((r) => r.title === 'Massamancurry'));
+    const en = await ok('/settings', 'PUT', { lang: 'en' });
+    assert.equal(en.lang, 'en');
+    assert.ok((await ok('/recipes')).some((r) => r.title === 'Massaman curry'));
+  });
+
   await test('starter recipes exist, nothing in stock means nothing cookable', async () => {
     const s = await ok('/suggest');
     assert.ok(s.results.length >= 10);
@@ -202,6 +210,30 @@ try {
     await ok('/shopping/bought', 'POST', { name: 'toothpaste', shopping_id: m.id, location: 'pantry' });
     assert.equal((await ok('/shopping')).manual.length, 0);
     assert.ok((await ok('/items')).some((i) => i.name === 'toothpaste'));
+  });
+
+  await test('Swedish: names, units and cooking-with match across languages', async () => {
+    await ok('/settings', 'PUT', { lang: 'sv' });
+    const titles = (await ok('/recipes')).map((r) => r.title);
+    assert.ok(titles.includes('Spagetti bolognese') && !titles.includes('Spaghetti bolognese'));
+    await ok('/items', 'POST', { name: 'Nötfärs', qty: 500, unit: 'g', location: 'fridge' });
+    await ok('/items', 'POST', { name: 'Krossade tomater', qty: 400, unit: 'g', location: 'pantry' });
+    await ok('/items', 'POST', { name: 'rapsolja', qty: 2, unit: 'msk', location: 'pantry' });
+    assert.equal((await ok('/items')).find((i) => i.name === 'rapsolja').unit, 'tbsp');
+    const s = await ok('/suggest?portions=4');
+    const bol = s.results.find((r) => r.recipe.title === 'Spagetti bolognese');
+    const missing = bol.missing.map((m) => m.name);
+    assert.ok(!missing.includes('nötfärs'), 'nötfärs is in stock');
+    assert.ok(!missing.includes('krossade tomater'), 'tomatoes are in stock');
+    assert.ok(!missing.includes('spagetti'), 'English "spaghetti" stock covers Swedish "spagetti"');
+    assert.ok(missing.includes('lök'), 'onion is missing');
+    const w = await ok('/suggest?portions=4&anchors=n%C3%B6tf%C3%A4rs');
+    assert.deepEqual(w.results.map((r) => r.recipe.title).sort().slice(0, 2), ['Chili con carne', 'Spagetti bolognese']);
+  });
+
+  await test('switching back to English restores the English starters', async () => {
+    await ok('/settings', 'PUT', { lang: 'en' });
+    assert.ok((await ok('/recipes')).some((r) => r.title === 'Spaghetti bolognese'));
   });
 
   console.log(`\n${passed} checks passed`);

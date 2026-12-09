@@ -61,7 +61,8 @@ final class Api
     private static function settings(): array
     {
         return [
-            'household' => Db::meta('household', '2 adults and a baby'),
+            'household' => Db::meta('household', Inv::lang() === 'sv' ? '2 vuxna och en bebis' : '2 adults and a baby'),
+            'lang' => Inv::lang(),
             'portions' => (int) Db::meta('portions', '3'),
             'meals' => (int) Db::meta('meals', '5'),
             'ai' => Ai::configured(),
@@ -73,6 +74,11 @@ final class Api
         if (isset($b['household'])) Db::setMeta('household', mb_substr(trim((string) $b['household']), 0, 300));
         if (isset($b['portions'])) Db::setMeta('portions', (string) max(1, min(12, (int) $b['portions'])));
         if (isset($b['meals'])) Db::setMeta('meals', (string) max(1, min(7, (int) $b['meals'])));
+        if (isset($b['lang']) && in_array($b['lang'], ['sv', 'en'], true) && $b['lang'] !== Inv::lang()) {
+            Inv::setLang($b['lang']);
+            Seed::localise($b['lang']);
+            Inv::rekey();
+        }
         return self::settings();
     }
 

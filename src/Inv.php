@@ -13,7 +13,9 @@ final class Inv
     public const LOCATIONS = ['fridge', 'freezer', 'pantry', 'spice'];
     /** Never needs to be in stock. */
     private const ALWAYS = ['water'];
-    private const DROP_WORDS = ['fresh', 'large', 'small', 'medium', 'big', 'chopped', 'diced', 'sliced', 'finely', 'roughly', 'organic', 'bio', 'a', 'of', 'the'];
+    private const DROP_WORDS = ['fresh', 'large', 'small', 'medium', 'big', 'chopped', 'diced', 'sliced', 'finely', 'roughly', 'organic', 'bio', 'a', 'of', 'the',
+        // Swedish
+        'färsk', 'färska', 'färskt', 'stor', 'stora', 'liten', 'lilla', 'små', 'hackad', 'hackade', 'skivad', 'skivade', 'finhackad', 'finhackade', 'ekologisk', 'ekologiska', 'en', 'ett', 'av'];
     private const ALIASES = [
         'spring onion' => 'scallion', 'green onion' => 'scallion', 'coriander' => 'cilantro', 'aubergine' => 'eggplant',
         'courgette' => 'zucchini', 'rocket' => 'arugula', 'capsicum' => 'bell pepper', 'prawn' => 'shrimp',
@@ -25,16 +27,66 @@ final class Inv
         'whole milk' => 'milk', 'skimmed milk' => 'milk', 'semi skimmed milk' => 'milk', 'low fat milk' => 'milk', 'full fat milk' => 'milk',
         'sea salt' => 'salt', 'black pepper' => 'pepper', 'egg' => 'egg',
     ];
+
+    /** Swedish names for the canonical (English) ingredient keys. Only used while the household language is Swedish. */
+    private const SV = [
+        'milk' => 'mjölk|standardmjölk|mellanmjölk|lättmjölk|minimjölk', 'cream' => 'grädde|matlagningsgrädde|vispgrädde', 'butter' => 'smör',
+        'cheese' => 'ost|riven ost|hushållsost', 'parmesan' => 'parmesan|parmesanost', 'yogurt' => 'yoghurt|naturell yoghurt|grekisk yoghurt',
+        'quark' => 'kvarg', 'egg' => 'ägg', 'minced beef' => 'nötfärs|köttfärs|färs|blandfärs', 'beef chuck' => 'högrev|grytbitar',
+        'chicken thigh' => 'kycklinglår|kycklingben', 'chicken breast' => 'kycklingfilé|kycklingbröst', 'chicken' => 'kyckling',
+        'bacon' => 'bacon|stekt bacon', 'ham' => 'skinka', 'sausage' => 'korv|korvar', 'pork' => 'fläskkött|fläsk|fläskfilé',
+        'salmon' => 'lax|laxfilé', 'fish' => 'fisk', 'shrimp' => 'räkor|räka', 'turkey' => 'kalkon', 'lamb' => 'lamm|lammkött',
+        'onion' => 'lök|gul lök|lökar', 'red onion' => 'rödlök', 'scallion' => 'salladslök|vårlök',
+        'garlic' => 'vitlök|vitlöksklyfta|vitlöksklyftor', 'carrot' => 'morot|morötter', 'potato' => 'potatis|potatisar',
+        'sweet potato' => 'sötpotatis', 'tomato' => 'tomat|tomater', 'cherry tomato' => 'körsbärstomat|körsbärstomater|cocktailtomater',
+        'canned tomato' => 'krossade tomater|krossad tomat|hackade tomater|burktomater|passerade tomater|tomater på burk|tomatkross',
+        'tomato paste' => 'tomatpuré', 'bell pepper' => 'paprika|paprikor|röd paprika|gul paprika|grön paprika',
+        'cucumber' => 'gurka|gurkor', 'zucchini' => 'zucchini|squash', 'broccoli' => 'broccoli', 'cabbage' => 'kål|vitkål',
+        'celery' => 'selleri|bladselleri|stjälkselleri', 'leek' => 'purjolök', 'spinach' => 'spenat|bladspenat',
+        'lettuce' => 'sallad|isbergssallad|romansallad', 'mushroom' => 'champinjon|champinjoner|svamp', 'eggplant' => 'aubergine',
+        'avocado' => 'avokado', 'lemon' => 'citron|citroner', 'lime' => 'lime', 'ginger' => 'ingefära', 'apple' => 'äpple|äpplen',
+        'banana' => 'banan|bananer', 'frozen pea' => 'frysta ärtor|frysta ärter|ärtor|ärter', 'parsley' => 'persilja',
+        'cilantro' => 'koriander', 'dill' => 'dill', 'basil' => 'basilika', 'thyme' => 'timjan', 'oregano' => 'oregano',
+        'rosemary' => 'rosmarin', 'chili' => 'chili|chilli', 'chili flake' => 'chiliflingor|chilliflingor',
+        'paprika' => 'paprikapulver|rökt paprikapulver', 'cumin' => 'spiskummin', 'curry powder' => 'currypulver|curry',
+        'turmeric' => 'gurkmeja', 'cinnamon' => 'kanel', 'nutmeg' => 'muskot', 'cardamom' => 'kardemumma', 'bay leaf' => 'lagerblad',
+        'saffron' => 'saffran', 'salt' => 'salt|havssalt|flingsalt', 'pepper' => 'peppar|svartpeppar|svart peppar',
+        'sugar' => 'socker|strösocker', 'flour' => 'mjöl|vetemjöl', 'rice' => 'ris|jasminris|basmatiris', 'pasta' => 'pasta',
+        'spaghetti' => 'spagetti|spaghetti', 'noodle' => 'nudlar', 'bread' => 'bröd|limpa', 'oat' => 'havregryn',
+        'red lentil' => 'röda linser|röd lins', 'lentil' => 'linser', 'chickpea' => 'kikärtor|kikärter|kikärta',
+        'kidney bean' => 'kidneybönor|kidneyböna', 'black bean' => 'svarta bönor', 'coconut milk' => 'kokosmjölk|kokosgrädde',
+        'peanut' => 'jordnötter|jordnöt', 'olive oil' => 'olivolja', 'sesame oil' => 'sesamolja', 'oil' => 'olja|matolja|rapsolja',
+        'vinegar' => 'vinäger|ättika', 'soy sauce' => 'sojasås|soja', 'fish sauce' => 'fisksås', 'honey' => 'honung',
+        'mustard' => 'senap', 'mayonnaise' => 'majonnäs', 'red wine' => 'rött vin|rödvin', 'white wine' => 'vitt vin|vitvin',
+        'tofu' => 'tofu', 'hummus' => 'hummus', 'water' => 'vatten',
+    ];
     private const UNIT_WORDS = [
         'gram' => 'g', 'gramm' => 'g', 'grams' => 'g', 'gr' => 'g', 'kilo' => 'kg', 'kilogram' => 'kg',
         'milliliter' => 'ml', 'millilitre' => 'ml', 'deciliter' => 'dl', 'decilitre' => 'dl', 'liter' => 'l', 'litre' => 'l',
         'tablespoon' => 'tbsp', 'tbs' => 'tbsp', 'el' => 'tbsp', 'teaspoon' => 'tsp', 'tl' => 'tsp',
+        'msk' => 'tbsp', 'tsk' => 'tsp', 'krm' => 'ml', 'styck' => 'pcs', 'stycken' => 'pcs',
         'piece' => 'pcs', 'pieces' => 'pcs', 'pc' => 'pcs', 'x' => 'pcs', 'stk' => 'pcs', 'st' => 'pcs',
     ];
 
     // ---------- names and units ----------
 
-    public static function key(string $name): string
+    private static ?string $lang = null;
+    private static array $aliasCache = [];
+
+    /** Household language: 'sv' (default) or 'en'. */
+    public static function lang(): string
+    {
+        return self::$lang ??= (Db::meta('lang', 'sv') === 'en' ? 'en' : 'sv');
+    }
+
+    public static function setLang(string $lang): void
+    {
+        self::$lang = $lang === 'en' ? 'en' : 'sv';
+        Db::setMeta('lang', self::$lang);
+    }
+
+    /** The name without alias lookup: lowercase, noise words dropped, singular. */
+    private static function norm(string $name): string
     {
         $n = mb_strtolower($name);
         $n = preg_replace('/\([^)]*\)/u', ' ', $n);
@@ -44,8 +96,36 @@ final class Inv
             if ($t === '' || in_array($t, self::DROP_WORDS, true)) continue;
             $out[] = self::singular($t);
         }
-        $k = implode(' ', $out);
-        return self::ALIASES[$k] ?? $k;
+        return implode(' ', $out);
+    }
+
+    /** Normalised alias => canonical key, for the current language. */
+    private static function aliases(): array
+    {
+        $lang = self::lang();
+        if (isset(self::$aliasCache[$lang])) return self::$aliasCache[$lang];
+        $map = [];
+        foreach (self::ALIASES as $a => $v) $map[self::norm($a)] = $v;
+        if ($lang === 'sv') {
+            foreach (self::SV as $en => $list) {
+                $canon = self::norm($en);
+                $canon = $map[$canon] ?? $canon;
+                foreach (explode('|', $list) as $w) $map[self::norm($w)] = $canon;
+            }
+        }
+        return self::$aliasCache[$lang] = $map;
+    }
+
+    public static function key(string $name): string
+    {
+        $k = self::norm($name);
+        return self::aliases()[$k] ?? $k;
+    }
+
+    /** Recompute every stock key, after the language (and so the alias table) changed. */
+    public static function rekey(): void
+    {
+        foreach (Db::all('SELECT id, name FROM items') as $r) Db::run('UPDATE items SET key = ? WHERE id = ?', [self::key($r['name']), $r['id']]);
     }
 
     private static function singular(string $t): string

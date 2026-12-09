@@ -14,6 +14,12 @@ He chose no login. Keep the API capped (`ai_calls_per_day`) and the site noindex
   cleaned in `Ai::clean*` and shown for review before it changes stock; nothing the AI says is trusted as stock.
 - Ingredient matching is deliberately conservative (`Inv::key`, `Inv::ALIASES`): same name after lowercasing,
   singularising and a short alias list. A near miss shows up as "need X" instead of being guessed.
+- Language (9 Dec 2026): Swedish by default, English via More > Language; one household setting (`meta.lang`), not per phone.
+  The interface is written in English and translated at render time by `public/js/i18n.js` (exact strings + patterns); a new
+  UI string needs an entry there. While the language is Swedish, `Inv::SV` aliases Swedish names onto the canonical English
+  keys (nötfärs = minced beef), so Swedish and English stock/recipes match each other; in English mode that table is off
+  and the stock keys are recomputed. Starter recipes exist in both languages (`Seed::localise` swaps untouched ones in place).
+  Claude is told to answer in the household language. Metric only (g, kg, ml, dl, l, msk/tsk = tbsp/tsp, °C).
 - Spices and anything without a tracked amount are have / don't-have. Units: g, kg, ml, dl, l, tbsp, tsp, pieces;
   anything else (cloves, bunch) counts as "present is enough".
 - Never commit config.php or data/.

@@ -131,12 +131,14 @@ You turn grocery receipts and photos of shelves into a stock list for a home kit
 {"items":[{"name":"...","qty":number|null,"unit":"g|kg|ml|dl|l|pcs|","location":"fridge|freezer|pantry|spice","shelf_life_days":number|null}]}
 Rules:
 - Only edible groceries. Skip bags, deposits, discounts, totals, cleaning products, pet food.
-- Names in plain English, generic and singular-friendly ("whole milk", "cherry tomatoes", "chicken breast"); translate German, French, Italian and Swedish receipt abbreviations. No brand names unless the brand is the product.
+- Names in plain English (unless a language override below says otherwise), generic and singular-friendly ("whole milk", "cherry tomatoes", "chicken breast"); translate German, French, Italian and Swedish receipt abbreviations. No brand names unless the brand is the product.
 - qty and unit: use the weight or volume printed for the pack (500 g, 1 l); for countable items use the number of pieces with unit "pcs" (or "" ). If it cannot be told from the source, qty is null. Never invent quantities, especially for photos of shelves.
 - location: where it is normally stored. Frozen items are freezer. Dried spices and herbs are spice.
 - shelf_life_days: typical days until it should be eaten once bought for fresh and chilled items, else null.
 - Merge duplicate lines of the same product.
+- Metric units only (g, kg, ml, dl, l).
 S;
+        if (Inv::lang() === 'sv') $system .= "\nLanguage override: write every item name in Swedish (for example \"mjölk\", \"körsbärstomater\", \"kycklingfilé\") instead of English. The JSON keys and unit codes stay as specified.";
         $d = self::json(self::ask($system, $content, 3000));
         $items = [];
         foreach (is_array($d['items'] ?? null) ? $d['items'] : [] as $i) {
@@ -177,7 +179,9 @@ Rules:
 - note: one short line only when it matters for the household (for example when to set a baby portion aside before salting). Otherwise "".
 - Different recipes must differ in main ingredient or cuisine.
 - If "Cook with" ingredients are given, EVERY recipe must use ALL of them as a main part of the dish. Then the rest of the stock is only an option: use a stock item when it fits naturally, never force it, and freely add ingredients that are not on hand (they go on a shopping list). Do not build the recipe around other stock items instead.
+- Never use cups, ounces, pounds or Fahrenheit: grams, millilitres, decilitres, litres and degrees Celsius only.
 S;
+        if (Inv::lang() === 'sv') $system .= "\nLanguage override: the household speaks Swedish. Write titles, ingredient names, steps and notes in Swedish, using the exact stock names when an ingredient is on hand. The JSON keys and the unit codes (g, kg, ml, dl, l, tbsp, tsp, pcs) stay as specified; tbsp is msk and tsp is tsk.";
         $user = "Household: $household\nPortions per dinner: $portions\nRecipes wanted: $count\n"
             . ($anchors ? "Cook with (required in every recipe): " . implode(', ', $anchors) . "\n" : '')
             . ($wish !== '' ? "Wish: " . mb_substr($wish, 0, 300) . "\n" : '')

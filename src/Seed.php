@@ -11,7 +11,12 @@ final class Seed
         return compact('title', 'minutes', 'portions') + ['ingredients' => $i, 'steps' => $steps, 'note' => $note];
     }
 
-    public static function all(): array
+    public static function all(string $lang = 'en'): array
+    {
+        return $lang === 'sv' ? self::sv() : self::en();
+    }
+
+    private static function en(): array
     {
         return [
             self::r('Massaman curry', 50, 4, [
@@ -65,9 +70,80 @@ final class Seed
         ];
     }
 
-    public static function recipes(): void
+    /** The same twelve recipes, in Swedish and in the same order (the order is how a language switch finds them). */
+    private static function sv(): array
     {
-        foreach (self::all() as $r) {
+        $n = 'Startrecept: ändra mängderna så det passar hur du lagar det.';
+        return [
+            self::r('Massamancurry', 50, 4, [
+                [600, 'g', 'kycklinglår'], [3, 'tbsp', 'massamanpasta'], [400, 'ml', 'kokosmjölk'], [400, 'g', 'potatis'],
+                [1, 'pcs', 'lök'], [50, 'g', 'jordnötter'], [1, 'tbsp', 'fisksås'], [1, 'tbsp', 'socker'], [300, 'g', 'ris'],
+            ], [
+                'Stek pastan i lite av den feta kokosgrädden i en minut.', 'Tillsätt kyckling, lök och potatis och rör runt.',
+                'Häll i resten av kokosmjölken och sjud i 25-30 minuter tills potatisen är mjuk.',
+                'Smaksätt med fisksås och socker, tillsätt jordnötter. Servera med ris.',
+            ], $n),
+            self::r('Boeuf bourguignon', 180, 4, [
+                [800, 'g', 'högrev'], [150, 'g', 'bacon'], [500, 'ml', 'rött vin'], [3, 'pcs', 'morot'], [2, 'pcs', 'lök'],
+                [250, 'g', 'champinjoner'], [3, 'clove', 'vitlök'], [1, 'tbsp', 'tomatpuré'], [1, 'tsp', 'timjan'], [2, 'tbsp', 'smör'], [2, 'tbsp', 'mjöl'],
+            ], [
+                'Bryn baconet, bryn sedan det mjölade köttet i omgångar.', 'Mjukna lök, morot och vitlök; rör ner tomatpurén.',
+                'Lägg tillbaka köttet, tillsätt vin och timjan, lock på och sjud i ugnen på 160 grader i ca 2,5 timmar.',
+                'Stek champinjonerna i smör och rör ner dem mot slutet.',
+            ], $n),
+            self::r('Spagetti aglio e olio', 20, 2, [
+                [200, 'g', 'spagetti'], [4, 'clove', 'vitlök'], [4, 'tbsp', 'olivolja'], [1, 'tsp', 'chiliflingor'], [1, 'bunch', 'persilja'], [1, 'tsp', 'salt'],
+            ], ['Koka spagettin i rikligt saltat vatten.', 'Värm skivad vitlök och chili i oljan tills den precis är gyllene.', 'Blanda pastan med oljan och en skvätt pastavatten, avsluta med persilja.']),
+            self::r('Tomatpasta', 25, 2, [
+                [200, 'g', 'pasta'], [400, 'g', 'krossade tomater'], [1, 'pcs', 'lök'], [2, 'clove', 'vitlök'], [2, 'tbsp', 'olivolja'], [1, 'tsp', 'oregano'], [50, 'g', 'parmesan'],
+            ], ['Mjukna lök och vitlök i oljan.', 'Tillsätt tomater och oregano, sjud i 15 minuter.', 'Blanda med kokt pasta och toppa med parmesan.'], 'Ta undan en bebisportion innan du saltar.'),
+            self::r('Grönsaksomelett', 15, 2, [
+                [6, 'pcs', 'ägg'], [1, 'pcs', 'paprika'], [100, 'g', 'spenat'], [50, 'g', 'ost'], [1, 'tbsp', 'smör'],
+            ], ['Mjukna paprikan i smör, vissna spenaten.', 'Häll i vispade ägg, tillsätt ost och vik ihop när det precis stannat.'], 'Stek äggen helt genom till bebisen.'),
+            self::r('Äggstekt ris', 20, 2, [
+                [250, 'g', 'ris'], [3, 'pcs', 'ägg'], [150, 'g', 'frysta ärtor'], [2, 'pcs', 'salladslök'], [2, 'tbsp', 'sojasås'], [1, 'tbsp', 'sesamolja'],
+            ], ['Använd kokt, kallt ris.', 'Rör ihop äggen, skjut åt sidan och stek riset och ärtorna varmt.', 'Smaksätt med sojasås och sesamolja, toppa med salladslök.']),
+            self::r('Röd linsdal', 35, 4, [
+                [250, 'g', 'röda linser'], [1, 'pcs', 'lök'], [3, 'clove', 'vitlök'], [400, 'ml', 'kokosmjölk'], [2, 'tsp', 'currypulver'], [1, 'tsp', 'gurkmeja'], [200, 'g', 'ris'],
+            ], ['Mjukna lök och vitlök med kryddorna.', 'Tillsätt linser, kokosmjölk och 400 ml vatten; sjud i 20 minuter.', 'Servera över ris.'], 'Len och mild; bra till bebisen innan du kryddar.'),
+            self::r('Kycklingform med grönsaker', 45, 3, [
+                [600, 'g', 'kycklinglår'], [500, 'g', 'potatis'], [2, 'pcs', 'morot'], [1, 'pcs', 'zucchini'], [3, 'tbsp', 'olivolja'], [1, 'tsp', 'paprikapulver'], [1, 'tsp', 'salt'],
+            ], ['Sätt ugnen på 210 grader.', 'Vänd runt allt med olja och krydda på en plåt.', 'Rosta i 35-40 minuter tills kycklingen är genomstekt.']),
+            self::r('Shakshuka', 30, 2, [
+                [4, 'pcs', 'ägg'], [400, 'g', 'krossade tomater'], [1, 'pcs', 'lök'], [1, 'pcs', 'paprika'], [2, 'clove', 'vitlök'], [1, 'tsp', 'spiskummin'], [1, 'tsp', 'paprikapulver'], [2, 'tbsp', 'olivolja'],
+            ], ['Mjukna lök, paprika och vitlök med kryddorna.', 'Tillsätt tomater, sjud i 10 minuter.', 'Gör fördjupningar, knäck i äggen och sätt på lock tills de stannat.'], 'Stek äggen helt genom till bebisen.'),
+            self::r('Spagetti bolognese', 45, 4, [
+                [500, 'g', 'nötfärs'], [300, 'g', 'spagetti'], [400, 'g', 'krossade tomater'], [1, 'pcs', 'lök'], [1, 'pcs', 'morot'],
+                [2, 'clove', 'vitlök'], [2, 'tbsp', 'tomatpuré'], [2, 'tbsp', 'olivolja'], [1, 'tsp', 'oregano'], [50, 'g', 'parmesan'],
+            ], ['Mjukna lök, morot och vitlök i oljan.', 'Bryn färsen, rör ner tomatpurén.', 'Tillsätt tomater och oregano, sjud i 25 minuter. Servera över spagetti.'], 'Ta undan en bebisportion innan du saltar.'),
+            self::r('Chili con carne', 50, 4, [
+                [500, 'g', 'nötfärs'], [400, 'g', 'krossade tomater'], [400, 'g', 'kidneybönor'], [1, 'pcs', 'lök'], [1, 'pcs', 'paprika'],
+                [2, 'clove', 'vitlök'], [2, 'tsp', 'spiskummin'], [1, 'tsp', 'paprikapulver'], [200, 'g', 'ris'],
+            ], ['Bryn färsen med lök, paprika och vitlök.', 'Tillsätt kryddor, tomater och bönor, sjud i 30 minuter.', 'Servera med ris.'], 'Håll det milt för bebisen: tillsätt chili bara i de vuxnas portioner.'),
+            self::r('Krämig svamppasta', 25, 2, [
+                [200, 'g', 'pasta'], [300, 'g', 'champinjoner'], [200, 'ml', 'grädde'], [2, 'clove', 'vitlök'], [1, 'tbsp', 'smör'], [50, 'g', 'parmesan'],
+            ], ['Bryn svampen i smör med vitlöken.', 'Tillsätt grädden och koka ihop något.', 'Blanda med pastan och parmesan.']),
+        ];
+    }
+
+    /** Swap untouched starter recipes to $lang, in place so planned dinners keep pointing at them. Edited ones stay as they are. */
+    public static function localise(string $lang): void
+    {
+        $from = self::all($lang === 'sv' ? 'en' : 'sv');
+        $to = self::all($lang);
+        foreach ($from as $i => $old) {
+            $row = Db::one("SELECT id FROM recipes WHERE source = 'starter' AND title = ? AND ingredients = ?", [$old['title'], json_encode($old['ingredients'], JSON_UNESCAPED_UNICODE)]);
+            if (!$row) continue;
+            $n = $to[$i];
+            Db::run('UPDATE recipes SET title = ?, portions = ?, minutes = ?, ingredients = ?, steps = ?, note = ? WHERE id = ?', [
+                $n['title'], $n['portions'], $n['minutes'], json_encode($n['ingredients'], JSON_UNESCAPED_UNICODE), json_encode($n['steps'], JSON_UNESCAPED_UNICODE), $n['note'], $row['id'],
+            ]);
+        }
+    }
+
+    public static function recipes(string $lang = 'sv'): void
+    {
+        foreach (self::all($lang) as $r) {
             Db::run(
                 "INSERT INTO recipes (title, source, portions, minutes, ingredients, steps, note) VALUES (?, 'starter', ?, ?, ?, ?, ?)",
                 [$r['title'], $r['portions'], $r['minutes'], json_encode($r['ingredients'], JSON_UNESCAPED_UNICODE), json_encode($r['steps'], JSON_UNESCAPED_UNICODE), $r['note']]

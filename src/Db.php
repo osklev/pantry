@@ -102,7 +102,16 @@ final class Db
                 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
                 PRAGMA user_version = 1;
             ");
-            Seed::recipes();
+            Seed::recipes(Inv::lang());
+        }
+        if ($version < 2) {
+            // Swedish arrived: existing households start in Swedish, with untouched starter recipes converted and stock keys recomputed.
+            if (Db::meta('lang') === null) {
+                Inv::setLang('sv');
+                Seed::localise('sv');
+            }
+            Inv::rekey();
+            $pdo->exec('PRAGMA user_version = 2');
         }
     }
 }
