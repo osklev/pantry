@@ -86,7 +86,7 @@ const D = {
   'AI is set up.': 'AI är inställt.', 'AI is not set up yet: photos and idea suggestions are off.': 'AI är inte inställt än: foton och idéförslag är avstängda.',
   Saved: 'Sparat',
   'This is a demo with sample data. Your changes stay private to you and are cleared after a day.': 'Det här är en demo med exempeldata. Dina ändringar är privata och rensas efter ett dygn.',
-  'Reset demo': 'Återställ demon', 'Demo reset': 'Demon återställd',
+  'Reset demo': 'Återställ demon', 'Dismiss': 'Stäng', 'Demo reset': 'Demon återställd',
   'Photo reading is switched off in this demo. Typing and CSV import work.': 'Fotoläsning är avstängd i demon. Att skriva in och CSV-import fungerar.',
   'Claude suggestions are switched off in this demo. The saved recipes, the plan and the shopping list all work.': 'Claude-förslag är avstängda i demon. De sparade recepten, planen och inköpslistan fungerar.',
   'AI features (photo reading, Claude ideas) are switched off in this demo.': 'AI-funktioner (fotoläsning, Claude-idéer) är avstängda i demon.',

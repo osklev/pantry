@@ -166,4 +166,6 @@ h2 { line-height: 1.2; }
 .tag, .btn { white-space: nowrap; }
 
 .demo-note { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 16px; border-radius: var(--radius); background: var(--accent-soft); color: var(--accent-text); font-size: 14px; line-height: 1.45; }
+.demo-note .row { flex: none; gap: 6px; }
+.demo-note .icon-btn { width: 32px; height: 32px; border-radius: 16px; background: transparent; border-color: transparent; color: var(--accent-text); }
 .demo-note .btn { flex: none; background: var(--surface); }

@@ -137,23 +137,33 @@ const ICONS = {
 };
 const TABS = [['stock', 'Stock'], ['cook', 'Cook'], ['plan', 'Plan'], ['shop', 'Shop'], ['more', 'More']];
 
-/** Public demo only: says what this is and lets a visitor start over. */
-const demoNote = () => (state.settings.demo
-  ? `<div class="demo-note"><span>This is a demo with sample data. Your changes stay private to you and are cleared after a day.</span><button class="btn small" id="demoreset">Reset demo</button></div>`
+/** Public demo only: says what this is and lets a visitor start over. The note can be dismissed (remembered per browser);
+ * Reset then lives on the More page. */
+const NOTE_KEY = 'pantry-demo-note-hidden';
+let noteHidden = (() => { try { return localStorage.getItem(NOTE_KEY) === '1'; } catch { return false; } })();
+const demoNote = () => (state.settings.demo && !noteHidden
+  ? `<div class="demo-note"><span>This is a demo with sample data. Your changes stay private to you and are cleared after a day.</span><div class="row"><button class="btn small" id="demoreset">Reset demo</button><button class="icon-btn" id="demohide" aria-label="Dismiss" title="Dismiss">×</button></div></div>`
   : '');
+
+const resetDemo = () => attempt(async () => {
+  await api('/demo/reset', { method: 'POST' });
+  state.settings = await api('/settings');
+  setLang(state.settings.lang);
+  state.ideas = []; state.anchors = []; state.wish = '';
+  route();
+  toast('Demo reset');
+});
 
 function shell(active, content) {
   $app.innerHTML = `<div class="shell"><nav class="nav" aria-label="Main">${TABS.map(([id, label]) =>
     `<a href="#/${id}" ${id === active ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[id]}</svg>${label}</a>`).join('')}</nav>
     <main>${demoNote()}${content}</main></div>`;
-  document.getElementById('demoreset')?.addEventListener('click', () => attempt(async () => {
-    await api('/demo/reset', { method: 'POST' });
-    state.settings = await api('/settings');
-    setLang(state.settings.lang);
-    state.ideas = []; state.anchors = []; state.wish = '';
-    route();
-    toast('Demo reset');
-  }));
+  document.getElementById('demoreset')?.addEventListener('click', resetDemo);
+  document.getElementById('demohide')?.addEventListener('click', () => {
+    noteHidden = true;
+    try { localStorage.setItem(NOTE_KEY, '1'); } catch { /* private mode: hidden until reload */ }
+    document.querySelector('.demo-note')?.remove();
+  });
 }
 
 function route() {
@@ -660,6 +670,7 @@ async function viewMore() {
       <div class="list">${recipes.map((r) => `<button class="item" data-r="${r.id}"><div class="main"><div class="name">${esc(r.title)}</div><div class="sub">${r.source === 'starter' ? 'starter' : r.source === 'ai' ? 'from Claude' : 'yours'}${r.minutes ? ' · ' + r.minutes + ' min' : ''}</div></div><span>›</span></button>`).join('')}</div></div>
     <div class="stack">
       <button class="btn" id="backup">Download a backup</button>
+      ${st.demo ? '<button class="btn" id="demoreset2">Reset demo</button>' : ''}
       <p class="muted">${st.ai ? 'AI is set up.' : st.demo ? 'AI features (photo reading, Claude ideas) are switched off in this demo.' : 'AI is not set up yet: photos and idea suggestions are off.'}</p>
     </div>`);
   document.getElementById('set').onsubmit = (e) => {
@@ -675,6 +686,7 @@ async function viewMore() {
   document.getElementById('newr').onclick = () => recipeEditor(null, viewMore);
   document.getElementById('impr').onclick = () => recipeImport(recipes.map((r) => r.title), viewMore);
   $app.querySelectorAll('[data-r]').forEach((b) => (b.onclick = () => recipeSheet(+b.dataset.r, { onChange: viewMore })));
+  document.getElementById('demoreset2')?.addEventListener('click', resetDemo);
   document.getElementById('backup').onclick = () => attempt(async () => {
     const data = await api('/export');
     const a = document.createElement('a');
