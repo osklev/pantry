@@ -1,11 +1,23 @@
 <?php
 declare(strict_types=1);
 
-// In the repo, src/ sits next to public/. In the demo bundle, src/ sits next to api/.
-require (is_file(__DIR__ . '/../src/bootstrap.php') ? dirname(__DIR__) : dirname(__DIR__, 2)) . '/src/bootstrap.php';
-
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
+
+// Say what is wrong instead of failing with an empty page: too old a PHP, or code that will not load.
+if (PHP_VERSION_ID < 80100) {
+    http_response_code(500);
+    echo json_encode(['error' => 'Server setup: PHP ' . PHP_VERSION . ' is too old, PHP 8.1 or newer is needed.']);
+    exit;
+}
+try {
+    // In the repo, src/ sits next to public/. In the demo bundle, src/ sits next to api/.
+    require (is_file(__DIR__ . '/../src/bootstrap.php') ? dirname(__DIR__) : dirname(__DIR__, 2)) . '/src/bootstrap.php';
+} catch (Throwable $e) {
+    http_response_code(500);
+    echo json_encode(['error' => 'Server setup: ' . basename($e->getFile()) . ':' . $e->getLine() . ' ' . $e->getMessage()]);
+    exit;
+}
 
 $method = $_SERVER['REQUEST_METHOD'];
 $path = $_GET['r'] ?? (parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH) ?: '/');
