@@ -23,7 +23,7 @@ export function uLabel(unit, qty) {
 
 const D = {
   // shell and tabs
-  'Loading…': 'Laddar…', Stock: 'Lager', Cook: 'Laga', Plan: 'Plan', Shop: 'Handla', More: 'Mer', Main: 'Huvudmeny',
+  'Loading…': 'Laddar…', Stock: 'Lager', Cook: 'Recept', Plan: 'Plan', Shop: 'Handla', More: 'Mer', Main: 'Huvudmeny',
   // places and units
   Fridge: 'Kyl', Freezer: 'Frys', Pantry: 'Skafferi', Spices: 'Kryddor', All: 'Alla', Where: 'Var', 'Decide for me': 'Bestäm åt mig', pcs: 'st',
   // stock
