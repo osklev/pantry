@@ -70,6 +70,39 @@ function parseLine(line) {
   if (/^slices?$/.test(unit)) unit = 'slice';
   return { name: m[3].trim(), qty: parseFloat(m[1].replace(',', '.')), unit };
 }
+/** CSV (name,location,qty,unit,expires; header optional) -> items for the review screen. */
+function parseCsv(text) {
+  const rows = [];
+  let row = [], cell = '', q = false;
+  const t = String(text).replace(/^\uFEFF/, '');
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"' && t[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === ',' || c === ';') { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  row.push(cell); rows.push(row);
+  const clean = rows.map((r) => r.map((x) => x.trim())).filter((r) => r.some(Boolean));
+  if (!clean.length) return [];
+  const cols = { name: 0, location: 1, qty: 2, unit: 3, expires: 4 };
+  const head = clean[0].map((x) => x.toLowerCase());
+  if (head.includes('name') || head.includes('item')) {
+    clean.shift();
+    head.forEach((h, n) => { const k = h === 'item' ? 'name' : h === 'amount' || h === 'quantity' ? 'qty' : h === 'where' ? 'location' : h === 'use by' || h === 'expiry' ? 'expires' : h; if (k in cols) cols[k] = n; });
+  }
+  const locs = { fridge: 'fridge', freezer: 'freezer', pantry: 'pantry', spice: 'spice', spices: 'spice', 'spice rack': 'spice' };
+  return clean.map((r) => {
+    const g = (k) => r[cols[k]] ?? '';
+    const qty = parseFloat(g('qty').replace(',', '.'));
+    let unit = g('unit').toLowerCase();
+    if (!UNITS.includes(unit)) unit = '';
+    const loc = locs[g('location').toLowerCase()] || 'pantry';
+    const exp = /^\d{4}-\d{2}-\d{2}$/.test(g('expires')) ? g('expires') : null;
+    return { name: g('name'), qty: Number.isFinite(qty) && loc !== 'spice' ? qty : null, unit, location: loc, expires: exp };
+  }).filter((i) => i.name);
+}
 const splitLines = (s) => s.split(/\n|,(?!\d)/).map((x) => x.trim()).filter(Boolean);
 
 function expiryTag(date) {
@@ -200,6 +233,10 @@ function addSheet() {
       <details><summary class="muted">Paste receipt text instead</summary>
         <div class="stack"><textarea id="paste" placeholder="Paste the lines from an online order or e-receipt"></textarea>
         <button class="btn" id="pastego" ${ai ? '' : 'disabled'}>Read it</button></div></details>
+      <details><summary class="muted">Import a CSV (name, location, amount, unit)</summary>
+        <div class="stack"><label class="btn block">Choose a CSV file<input type="file" accept=".csv,text/csv,text/plain" hidden id="csvfile"></label>
+        <textarea id="csvtext" placeholder="Or paste CSV here"></textarea>
+        <button class="btn" id="csvgo">Review CSV</button></div></details>
       ${ai ? '<p class="muted">You review everything before it is saved. Quantities that can’t be read stay blank.</p>' : '<p class="err">Photo reading needs the AI key on the server (see README).</p>'}
     </div>
     <button class="btn" data-close>Close</button>`, (d) => {
@@ -222,6 +259,13 @@ function addSheet() {
     };
     d.querySelector('#rcpt').onchange = scan('receipt');
     d.querySelector('#shelf').onchange = scan('shelf');
+    const fromCsv = (text) => {
+      const items = parseCsv(text).slice(0, 200);
+      if (!items.length) { toast('Found no items in that CSV.'); return; }
+      reviewIntake(d, items);
+    };
+    d.querySelector('#csvgo').onclick = () => fromCsv(d.querySelector('#csvtext').value);
+    d.querySelector('#csvfile').onchange = async (e) => { const f = e.target.files[0]; if (f) fromCsv(await f.text()); };
     d.querySelector('#pastego').onclick = () => {
       const text = d.querySelector('#paste').value.trim();
       if (!text) return;
