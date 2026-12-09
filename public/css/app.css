@@ -17,6 +17,8 @@ body { min-height: 100dvh; }
 a { color: var(--accent-text); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 button, input, select, textarea { font: inherit; color: inherit; }
+/* iOS Safari zooms the page in when a field under 16px gets focus, and stays zoomed: keep fields at 16px. */
+input, select, textarea { font-size: 16px; }
 [hidden] { display: none !important; }
 .muted { color: var(--muted); }
 .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
