@@ -96,6 +96,11 @@ const D = {
   'CSV: a header row with Title, URL, Portions, Minutes and Ingredients (separated by |). The URL is saved in the note.': 'CSV: en rubrikrad med Titel, URL, Portioner, Minuter och Ingredienser (åtskilda med |). Länken sparas i noteringen.',
   'Found no recipes in that file. It needs a header row with Title and Ingredients.': 'Hittade inga recept i filen. Den behöver en rubrikrad med Titel och Ingredienser.',
   'Filter by title': 'Filtrera på titel', 'Select shown': 'Markera visade', 'Select none': 'Avmarkera alla',
+  'You are offline. Changes can’t be saved until you’re back online.': 'Du är offline. Ändringar kan inte sparas förrän du är online igen.',
+  'Offline: showing the last saved copy. Changes can’t be saved.': 'Offline: visar senast sparade kopia. Ändringar kan inte sparas.',
+  'Search recipes': 'Sök recept', 'Imported recipes': 'Importerade recept', Undo: 'Ångra',
+  'Undo removes the recipes of one import. Recipes you have edited since, and any in this week’s plan, stay.': 'Ångra tar bort recepten från en import. Recept du har ändrat sedan dess, och de som ligger i veckans plan, blir kvar.',
+  'Undo this import?': 'Ångra den här importen?',
   'Found no recipes. Each one needs a Title and Ingredients or Steps.': 'Hittade inga recept. Varje recept behöver en titel samt ingredienser eller steg.',
   'Untick what you don’t want. You can edit a recipe afterwards.': 'Avmarkera det du inte vill ha. Du kan redigera ett recept efteråt.',
   'Edit recipe': 'Redigera recept', 'New recipe': 'Nytt recept', Title: 'Titel', Minutes: 'Minuter',
@@ -118,6 +123,12 @@ const D = {
 const n1 = (n, one, many) => (Number(n) === 1 ? one : many);
 const P = [
   [/^(\d+) portions(?: · (\d+) min)? · (\d+) ingredients · (\d+) steps( · already saved)?$/, (p, m, i, st, dup) => `${p} portioner${m ? ' · ' + m + ' min' : ''} · ${i} ingredienser · ${st} steg${dup ? ' · redan sparat' : ''}`],
+  [/^(.+) · (\d+) (recipes?)$/, (d, n) => `${d} · ${n} recept`, 'name'],
+  [/^This removes (\d+) recipes?\. Recipes you have edited since, and any in this week’s plan, stay\. A copy of everything is saved first\.$/, (n) => `Det här tar bort ${n} recept. Recept du har ändrat sedan dess, och de som ligger i veckans plan, blir kvar. En kopia av allt sparas först.`],
+  [/^Remove (\d+)$/, (n) => `Ta bort ${n}`],
+  [/^(\d+) removed(?:, (\d+) kept)?$/, (a, b) => `${a} borttagna${b ? ', ' + b + ' kvar' : ''}`],
+  [/^Showing the (\d+) best matches of (\d+) recipes\. Name an ingredient above to narrow it down\.$/, (a, b) => `Visar de ${a} bästa träffarna av ${b} recept. Ange en ingrediens ovan för att begränsa.`],
+  [/^Backed up automatically every day\. Latest: (.+)$/, (d) => `Säkerhetskopieras automatiskt varje dag. Senaste: ${d}`],
   [/^(\d+) recipes saved$/, (n) => `${n} recept sparade`],
   [/^Saving (\d+) of (\d+)…$/, (a, b) => `Sparar ${a} av ${b}…`],
   [/^(\d+) saved, (\d+) already saved$/, (a, b) => `${a} sparade, ${b} fanns redan`],
@@ -158,6 +169,10 @@ const P = [
   [/^Request failed \((\d+)\)$/, (n) => `Begäran misslyckades (${n})`],
 ];
 
+let swedish = null;
+/** Text that is already a translation (it can pass through twice). Only used by the test hook above. */
+const isSwedish = (t) => (swedish ??= new Set(Object.values(D).flat().filter((v) => typeof v === 'string'))).has(t);
+
 function tr(text, parent) {
   const t = text.trim();
   if (!t || /^[\d\s.,·+−-]+$/.test(t)) return text;
@@ -169,6 +184,7 @@ function tr(text, parent) {
       if (m) { out = fn(...m.slice(1)); break; }
     }
   }
+  if (out === null && globalThis.__i18nMisses && /\p{L}{2}/u.test(t) && !isSwedish(t)) globalThis.__i18nMisses.add(t); // test hook: lists UI text that has no Swedish
   return out === null ? text : text.replace(t, out);
 }
 

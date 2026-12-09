@@ -43,6 +43,7 @@ The sample data is in `src/Demo.php`. After changing the app, rebuild the demo a
 cp config.example.php config.php   # optionally put an API key in it
 npm run dev                        # http://127.0.0.1:8081
 npm test                           # starts the app on a throwaway database with a fake AI service
+npm i --no-save playwright && npx playwright install chromium && npm run test:ui   # browser checks, also run in CI
 ```
 
 ## Deploy
@@ -63,4 +64,25 @@ One-time setup:
 4. Run the workflow (Actions, Test and deploy to netcup, Run workflow).
 
 **Cost and limits:** each photo or idea request is one API call, capped at 60 a day (`ai_calls_per_day`).
-**Backups:** More, Download a backup (JSON), or copy `data/pantry.db` from the server.
+**Backups:** automatic, no cron needed. The first request of each day saves a snapshot of the database in `data/backups/`
+(`daily-YYYY-MM-DD.db`, the last 14 are kept), and a bulk change (import, undo import, clear the plan, switch language) saves one
+first (`before-…db`, the last 10, at most one per kind every 10 minutes). More shows when the latest one was made. You can still
+download a JSON copy from More.
+*Restore:* in the netcup file manager (or SFTP), open the app folder, then `data/backups/`, download the snapshot you want, and put
+it in `data/` as `pantry.db` (keep the old `pantry.db` aside first). Snapshots are normal SQLite files.
+
+**Undo an import:** every import is saved as one batch. More lists the latest imports with Undo, which removes that batch
+(recipes you have edited since, and any in this week's plan, stay).
+
+**Offline and two phones:** `public/sw.js` saves the app and the last answer of every list, so the app opens in a shop basement and
+says it is showing the saved copy. Changes are not queued offline; they fail with a message. While the app is open it asks for a
+change counter (`GET /api/rev`, header `X-Pantry-Rev`) every 15 seconds and redraws when the other phone changed something,
+unless a sheet is open or a field is being typed in.
+
+**Size envelope:** built for one household (two people) and up to about 2 000 recipes and 1 000 stock items. Cook gets only the
+60 best matches, the recipe list is sent without ingredients and steps, and the tests fail if 1 000 recipes make those payloads grow.
+
+**Demo:** `scripts/build-demo.sh` is run automatically after each deploy by the `demo` job in the workflow, which puts the result in
+the portfolio repo (that deploys it). It needs one secret in this repo: `PORTFOLIO_TOKEN`, a fine-grained personal access token with
+access to `osklev/portfolio` only and the permission *Contents: Read and write* (GitHub, your profile, Settings, Developer settings,
+Personal access tokens, Fine-grained tokens). Without it the job only warns, and the demo can still be rebuilt by hand.

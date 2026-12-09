@@ -3,6 +3,7 @@
   "description": "Household stock, recipes and weekly dinner plan",
   "scripts": {
     "test": "node tests/api.test.mjs",
+    "test:ui": "node tests/ui.test.mjs",
     "dev": "PANTRY_DATA_DIR=./data PANTRY_CONFIG=./config.php php -S 127.0.0.1:8081 -t public tests/router.php"
   },
   "type": "module",

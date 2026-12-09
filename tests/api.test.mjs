@@ -253,6 +253,57 @@ try {
     const hit = s.results.find((r) => r.recipe.title === 'Bulk 5');
     assert.ok(hit && !('ingredients' in hit.recipe) && hit.recipe.minutes === 20, 'suggest cards carry only title and time');
   });
+  await test('backups: a daily snapshot exists, one is taken before an import, and both are real SQLite files', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs');
+    const bdir = join(dir, 'data', 'backups');
+    const names = readdirSync(bdir);
+    assert.ok(names.some((n) => /^daily-\d{4}-\d{2}-\d{2}\.db$/.test(n)), 'daily snapshot: ' + names);
+    assert.ok(names.some((n) => /^before-\d{8}-\d{6}-import\.db$/.test(n)), 'snapshot before the import: ' + names);
+    for (const n of names) assert.equal(readFileSync(join(bdir, n)).subarray(0, 15).toString(), 'SQLite format 3', n);
+    assert.equal(names.filter((n) => /^before-\d{8}-\d{6}-import\.db$/.test(n)).length, 1, 'chunked imports make only one snapshot');
+    const st = await ok('/settings');
+    assert.match(st.backup, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+  });
+  await test('an import can be undone as a whole; edited recipes and planned ones stay', async () => {
+    const mk = (n) => ({ title: `Undo ${n}`, portions: 2, ingredients: [{ name: 'ris', qty: 2, unit: 'dl' }], steps: [] });
+    const a = await ok('/recipes/bulk', 'POST', { recipes: [mk(1), mk(2), mk(3), mk(4)], batch: 'testbatch1' });
+    assert.equal(a.saved, 4);
+    const list = await ok('/imports');
+    const mine = list.find((i) => i.batch === 'testbatch1');
+    assert.deepEqual([mine.n, mine.title], [4, 'Undo 1']);
+    const rs = await ok('/recipes?brief=1');
+    const id = (t) => rs.find((r) => r.title === t).id;
+    await ok(`/recipes/${id('Undo 2')}`, 'PUT', { title: 'Undo 2 edited', portions: 2, ingredients: [{ name: 'ris', qty: 2, unit: 'dl' }] });
+    await ok('/plan', 'POST', { recipe_id: id('Undo 3'), portions: 2 });
+    const r = await ok('/imports/testbatch1', 'DELETE');
+    assert.deepEqual([r.deleted, r.kept], [2, 1]);
+    const after = (await ok('/recipes?brief=1')).map((x) => x.title);
+    assert.ok(after.includes('Undo 2 edited') && after.includes('Undo 3') && !after.includes('Undo 1') && !after.includes('Undo 4'));
+    assert.ok(!(await ok('/imports')).some((i) => i.batch === 'testbatch1'), 'nothing left to undo');
+    assert.equal((await api('/imports/bad%20id', 'DELETE')).status, 404);
+  });
+  await test('every change moves a counter the other phone can ask for', async () => {
+    const get = async () => (await fetch(`http://127.0.0.1:${APP}/api/rev`, { headers: { 'X-Requested-With': 'pantry' } })).headers.get('X-Pantry-Rev');
+    const before = await get();
+    assert.equal(await get(), before, 'reading does not move it');
+    await ok('/shopping', 'POST', { name: 'rev test' });
+    const after = await get();
+    assert.notEqual(after, before);
+    assert.equal((await ok('/rev')).rev, after);
+  });
+  await test('budget: 1000 recipes still give a small Cook payload, a small list and a quick import', async () => {
+    const mk = (n) => ({ title: `Budget ${n}`, portions: 4, minutes: 30, note: 'Source: https://example.com/' + n,
+      ingredients: ['ris', 'lök', 'vitlök', 'grädde', 'smör', 'kyckling', 'citron', 'persilja', 'salt', 'peppar', 'tomat', 'ost'].map((name, i) => ({ name: `${name} ${(n + i) % 40}`, qty: 1 + i, unit: 'dl' })), steps: [] });
+    const t0 = Date.now();
+    for (let i = 0; i < 1000; i += 100) await ok('/recipes/bulk', 'POST', { recipes: Array.from({ length: 100 }, (_, k) => mk(i + k)), batch: 'budget' });
+    assert.ok(Date.now() - t0 < 20000, `importing 1000 took ${Date.now() - t0} ms`);
+    const kb = async (path) => (await (await fetch(`http://127.0.0.1:${APP}/api${path}`, { headers: { 'X-Requested-With': 'pantry' } })).text()).length / 1024;
+    const s = await ok('/suggest');
+    assert.ok(s.results.length <= 60 && s.total >= 1000, `cap: ${s.results.length} of ${s.total}`);
+    assert.ok(await kb('/suggest') < 120, 'Cook payload ' + await kb('/suggest') + ' KB');
+    assert.ok(await kb('/recipes?brief=1') < 150, 'recipe list ' + await kb('/recipes?brief=1') + ' KB');
+    await ok('/imports/budget', 'DELETE');
+  });
   await test('pasted recipe text is split into recipes (Swedish and English labels)', async () => {
     const sv = parseRecipes('RECEPT 1\nTitel: Pasta\nPortioner: 3\nMinuter: 20\nIngredienser:\n300 g spagetti\n2 klyftor vitlök\nSteg:\nKoka.\nBlanda.\nNotering: Hacka fint.\n\nRECEPT 2\nTitel: Soppa\nIngredienser:\n1 st lök\nSteg:\n1. Fräs.');
     assert.equal(sv.length, 2);

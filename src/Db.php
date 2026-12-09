@@ -119,5 +119,11 @@ final class Db
             Inv::rekey();
             $pdo->exec('PRAGMA user_version = 2');
         }
+        if ($version < 3) {
+            // Recipes saved by one import share a batch id, so a whole import can be undone. The Köket import of 9 Dec 2026 gets one afterwards.
+            $pdo->exec("ALTER TABLE recipes ADD COLUMN batch TEXT");
+            $pdo->exec("UPDATE recipes SET batch = 'legacy-koket' WHERE source = 'own' AND note LIKE 'Source: https://www.koket.se/%'");
+            $pdo->exec('PRAGMA user_version = 3');
+        }
     }
 }

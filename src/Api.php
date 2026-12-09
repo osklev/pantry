@@ -11,6 +11,9 @@ final class HttpError extends Exception
 
 final class Api
 {
+    /** Cook/Plan only ever show the best of the matches; the rest stays on the server. */
+    private const SUGGEST_MAX = 60;
+
     public static function handle(string $method, string $path, array $query, array $body): array
     {
         $path = '/' . trim($path, '/');
@@ -26,9 +29,12 @@ final class Api
             ['PUT', '#^/items/(\d+)$#', fn($m) => self::updateItem((int) $m[1], $body)],
             ['DELETE', '#^/items/(\d+)$#', fn($m) => ['deleted' => Db::run('DELETE FROM items WHERE id = ?', [$m[1]])]],
 
-            ['GET', '#^/recipes$#', fn() => self::recipes()],
+            ['GET', '#^/recipes$#', fn() => !empty($query['brief']) ? self::recipesBrief() : self::recipes()],
             ['POST', '#^/recipes$#', fn() => self::saveRecipe(null, $body)],
             ['POST', '#^/recipes/bulk$#', fn() => self::bulkRecipes($body)],
+            ['GET', '#^/imports$#', fn() => self::imports()],
+            ['DELETE', '#^/imports/([A-Za-z0-9_-]{1,40})$#', fn($m) => self::undoImport($m[1])],
+            ['GET', '#^/rev$#', fn() => ['rev' => Db::meta('rev', '0')]],
             ['PUT', '#^/recipes/(\d+)$#', fn($m) => self::saveRecipe((int) $m[1], $body)],
             ['DELETE', '#^/recipes/(\d+)$#', fn($m) => ['deleted' => Db::run('DELETE FROM recipes WHERE id = ?', [$m[1]])]],
             ['POST', '#^/recipes/(\d+)/keep$#', fn($m) => self::keep((int) $m[1])],
@@ -39,7 +45,7 @@ final class Api
             ['GET', '#^/plan$#', fn() => self::plan()],
             ['POST', '#^/plan$#', fn() => self::setPlan($body)],
             ['POST', '#^/plan/generate$#', fn() => self::generatePlan($body)],
-            ['POST', '#^/plan/clear$#', fn() => ['cleared' => Db::run('DELETE FROM plan')]],
+            ['POST', '#^/plan/clear$#', function () { Backup::before('plan-clear'); return ['cleared' => Db::run('DELETE FROM plan')]; }],
             ['DELETE', '#^/plan/(\d+)$#', fn($m) => ['deleted' => Db::run('DELETE FROM plan WHERE id = ?', [$m[1]])]],
             ['POST', '#^/plan/(\d+)/cooked$#', fn($m) => self::cooked((int) $m[1])],
 
@@ -69,6 +75,7 @@ final class Api
             'meals' => (int) Db::meta('meals', '5'),
             'ai' => Ai::configured(),
             'demo' => Demo::enabled(),
+            'backup' => Backup::latest(),
         ];
     }
 
@@ -78,6 +85,7 @@ final class Api
         if (isset($b['portions'])) Db::setMeta('portions', (string) max(1, min(12, (int) $b['portions'])));
         if (isset($b['meals'])) Db::setMeta('meals', (string) max(1, min(7, (int) $b['meals'])));
         if (isset($b['lang']) && in_array($b['lang'], ['sv', 'en'], true) && $b['lang'] !== Inv::lang()) {
+            Backup::before('language');
             Inv::setLang($b['lang']);
             Seed::localise($b['lang']);
             Inv::rekey();
@@ -117,6 +125,7 @@ final class Api
     private static function bulkItems(array $b): array
     {
         $n = 0;
+        Backup::before('stock-import');
         foreach (array_slice(is_array($b['items'] ?? null) ? $b['items'] : [], 0, 200) as $i) {
             if (trim((string) ($i['name'] ?? '')) === '') continue;
             Inv::addItem((string) $i['name'], self::qty($i['qty'] ?? null), (string) ($i['unit'] ?? ''), (string) ($i['location'] ?? ''), self::date($i['expires'] ?? null));
@@ -175,6 +184,17 @@ final class Api
         return array_map([self::class, 'recipeRow'], Db::all('SELECT * FROM recipes WHERE saved = 1 ORDER BY title'));
     }
 
+    /** Just what a list needs: no ingredients or steps, which for hundreds of recipes is most of the bytes. */
+    private static function recipesBrief(): array
+    {
+        $rows = Db::all('SELECT id, title, source, minutes FROM recipes WHERE saved = 1 ORDER BY title');
+        foreach ($rows as &$r) {
+            $r['id'] = (int) $r['id'];
+            $r['minutes'] = $r['minutes'] === null ? null : (int) $r['minutes'];
+        }
+        return $rows;
+    }
+
     /** "@Pulled pork" lines arrive with ref = a title: turn them into recipe ids, or say what is wrong. */
     private static function resolveRefs($list, ?int $self): array
     {
@@ -208,16 +228,16 @@ final class Api
         return false;
     }
 
-    private static function saveRecipe(?int $id, array $b): array
+    private static function saveRecipe(?int $id, array $b, ?string $batch = null): array
     {
         $b['ingredients'] = self::resolveRefs($b['ingredients'] ?? [], $id);
         $c = Ai::cleanRecipe($b);
         if (!$c) throw new HttpError(400, 'A recipe needs a title and at least one ingredient.');
         $args = [$c['title'], $c['portions'], $c['minutes'], json_encode($c['ingredients'], JSON_UNESCAPED_UNICODE), json_encode($c['steps'], JSON_UNESCAPED_UNICODE), $c['note']];
         if ($id === null) {
-            return ['id' => Db::insert("INSERT INTO recipes (title, source, portions, minutes, ingredients, steps, note) VALUES (?, 'own', ?, ?, ?, ?, ?)", $args)];
+            return ['id' => Db::insert("INSERT INTO recipes (title, source, portions, minutes, ingredients, steps, note, batch) VALUES (?, 'own', ?, ?, ?, ?, ?, ?)", [...$args, $batch])];
         }
-        if (!Db::run('UPDATE recipes SET title = ?, portions = ?, minutes = ?, ingredients = ?, steps = ?, note = ? WHERE id = ?', [...$args, $id])) {
+        if (!Db::run('UPDATE recipes SET title = ?, portions = ?, minutes = ?, ingredients = ?, steps = ?, note = ?, batch = NULL WHERE id = ?', [...$args, $id])) {
             if (!Db::one('SELECT id FROM recipes WHERE id = ?', [$id])) throw new HttpError(404, 'Recipe not found.');
         }
         return ['id' => $id];
@@ -230,6 +250,8 @@ final class Api
         foreach (Db::all('SELECT title FROM recipes WHERE saved = 1') as $r) $have[mb_strtolower(trim($r['title']))] = true;
         $saved = $skipped = $failed = 0;
         $why = null;
+        $batch = preg_match('/^[A-Za-z0-9_-]{1,40}$/', (string) ($b['batch'] ?? '')) ? (string) $b['batch'] : null;
+        Backup::before('import');
         $pdo = Db::pdo();
         $pdo->beginTransaction();
         try {
@@ -238,7 +260,7 @@ final class Api
                 $key = mb_strtolower(trim((string) ($r['title'] ?? '')));
                 if ($key !== '' && isset($have[$key])) { $skipped++; continue; }
                 try {
-                    self::saveRecipe(null, $r);
+                    self::saveRecipe(null, $r, $batch);
                     $have[$key] = true;
                     $saved++;
                 } catch (HttpError $e) {
@@ -252,6 +274,28 @@ final class Api
             throw $e;
         }
         return ['saved' => $saved, 'skipped' => $skipped, 'failed' => $failed, 'why' => $why];
+    }
+
+    /** Recent imports, newest first, so one can be undone. Editing a recipe takes it out of its import. */
+    private static function imports(): array
+    {
+        $rows = Db::all("SELECT batch, COUNT(*) AS n, MIN(created_at) AS at, MIN(id) AS first FROM recipes WHERE batch IS NOT NULL AND saved = 1 GROUP BY batch ORDER BY first DESC LIMIT 8");
+        foreach ($rows as &$r) {
+            $r['n'] = (int) $r['n'];
+            $r['title'] = (string) (Db::one('SELECT title FROM recipes WHERE id = ?', [$r['first']])['title'] ?? '');
+            unset($r['first']);
+        }
+        return $rows;
+    }
+
+    /** Removes the recipes of one import, except any that are in this week's plan. */
+    private static function undoImport(string $batch): array
+    {
+        Backup::before('undo-import');
+        $kept = (int) Db::one('SELECT COUNT(*) c FROM recipes WHERE batch = ? AND id IN (SELECT recipe_id FROM plan)', [$batch])['c'];
+        $deleted = Db::run('DELETE FROM recipes WHERE batch = ? AND id NOT IN (SELECT recipe_id FROM plan)', [$batch]);
+        if ($kept) Db::run('UPDATE recipes SET batch = NULL WHERE batch = ?', [$batch]);
+        return ['deleted' => $deleted, 'kept' => $kept];
     }
 
     private static function keep(int $id): array
@@ -291,7 +335,14 @@ final class Api
             $out[] = ['recipe' => array_intersect_key($r, array_flip(['id', 'title', 'source', 'portions', 'minutes']))] + $e;
         }
         usort($out, fn($a, $b) => $b['score'] <=> $a['score'] ?: strcmp($a['recipe']['title'], $b['recipe']['title']));
-        return ['portions' => $p, 'results' => $out];
+        // Only the best matches are sent (the page shows the ready ones, a few nearly-ready and a handful that need a shop),
+        // plus any Claude ideas the page is still showing.
+        $total = count($out);
+        $ideas = array_filter(array_map('intval', explode(',', (string) ($q['include'] ?? ''))));
+        $top = array_slice($out, 0, self::SUGGEST_MAX);
+        $have = array_column(array_column($top, 'recipe'), 'id');
+        foreach (array_slice($out, self::SUGGEST_MAX) as $o) if (in_array($o['recipe']['id'], $ideas, true) && !in_array($o['recipe']['id'], $have, true)) $top[] = $o;
+        return ['portions' => $p, 'results' => $top, 'total' => $total];
     }
 
     /** "ground beef, spinach" (or a list) into clean names. */

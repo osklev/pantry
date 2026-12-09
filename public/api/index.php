@@ -32,9 +32,14 @@ try {
         throw new HttpError(403, 'Missing request header.');
     }
     if (Demo::enabled()) Demo::attach($method);
+    Backup::daily();
     $raw = file_get_contents('php://input') ?: '';
     $body = $raw !== '' ? json_decode($raw, true, 64, JSON_THROW_ON_ERROR) : [];
-    echo json_encode(Api::handle($method, $path, $_GET, is_array($body) ? $body : []), JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
+    $out = json_encode(Api::handle($method, $path, $_GET, is_array($body) ? $body : []), JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
+    // A change counter, so a phone can tell when the other phone has changed something.
+    if ($method !== 'GET' && $path !== '/demo/reset') Db::setMeta('rev', base_convert((string) (int) (microtime(true) * 1000), 10, 36) . bin2hex(random_bytes(2)));
+    header('X-Pantry-Rev: ' . Db::meta('rev', '0'));
+    echo $out;
 } catch (HttpError $e) {
     http_response_code($e->status);
     echo json_encode(['error' => $e->getMessage()]);

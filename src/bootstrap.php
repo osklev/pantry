@@ -30,6 +30,7 @@ function setup_problem(): ?string
 
 require __DIR__ . '/Db.php';
 require __DIR__ . '/Demo.php';
+require __DIR__ . '/Backup.php';
 require __DIR__ . '/Inv.php';
 require __DIR__ . '/Seed.php';
 require __DIR__ . '/Ai.php';

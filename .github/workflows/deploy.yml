@@ -22,6 +22,11 @@ jobs:
       - name: Check PHP syntax
         run: for f in src/*.php public/api/*.php; do php -l "$f"; done
       - run: npm test
+      - name: Browser checks (translations, offline, sync, undo import)
+        run: |
+          npm i --no-save playwright
+          npx playwright install --with-deps chromium
+          node tests/ui.test.mjs
 
   deploy:
     needs: test
@@ -90,3 +95,49 @@ jobs:
             echo "::error::The app didn't answer as expected. See the response above."
             exit 1
           fi
+          # The first request of the day makes the daily backup; if the host can't, say so (the app still works).
+          if ! grep -q '"backup":"' body.txt; then
+            echo "::warning::No backup was made on the server. Check the error log: the host's SQLite may be too old for VACUUM INTO."
+          fi
+          sw=$(curl -sS -o /dev/null -w '%{http_code}' "$APP_URL/sw.js" || true)
+          echo "GET /sw.js -> HTTP $sw"
+          [ "$sw" = 200 ] || echo "::warning::sw.js is not served, so the app will not open offline."
+
+  # Rebuilds the public demo into the portfolio repo (which publishes it with the portfolio site) whenever the app is deployed.
+  # Needs the secret PORTFOLIO_TOKEN (README, section Demo). Without it this step only warns.
+  demo:
+    needs: deploy
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the settings
+        id: gate
+        env:
+          PORTFOLIO_TOKEN: ${{ secrets.PORTFOLIO_TOKEN }}
+        run: |
+          if [ -z "$PORTFOLIO_TOKEN" ]; then
+            echo "::warning::PORTFOLIO_TOKEN is not set, so the public demo was not rebuilt. See README, section Demo."
+            echo "go=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.go == 'yes'
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.go == 'yes'
+        with:
+          repository: osklev/portfolio
+          token: ${{ secrets.PORTFOLIO_TOKEN }}
+          path: portfolio
+      - name: Rebuild the demo and publish it with the portfolio
+        if: steps.gate.outputs.go == 'yes'
+        run: |
+          scripts/build-demo.sh portfolio/site/pantry-app
+          cd portfolio
+          git config user.name "pantry-demo-bot"
+          git config user.email "pantry-demo-bot@users.noreply.github.com"
+          git add -A site/pantry-app
+          if git diff --cached --quiet; then echo "The demo is already up to date."; exit 0; fi
+          git commit -q -m "Pantry demo: rebuilt from ${GITHUB_SHA::7}"
+          git pull --rebase -q
+          git push -q

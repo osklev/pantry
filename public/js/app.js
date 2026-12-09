@@ -16,16 +16,37 @@ const LOC = { fridge: 'Fridge', freezer: 'Freezer', pantry: 'Pantry', spice: 'Sp
 const UNITS = ['', 'g', 'kg', 'ml', 'dl', 'l'];
 
 async function api(path, { method = 'GET', body } = {}) {
-  const res = await fetch(`api${path}`, {
-    method,
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'pantry' },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(`api${path}`, {
+      method,
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'pantry' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    showOffline(true);
+    throw new Error('You are offline. Changes can’t be saved until you’re back online.');
+  }
+  // The service worker answers from its saved copy when there is no connection.
+  if (method === 'GET') showOffline(res.headers.get('X-From-Cache') === '1');
+  const rev = res.headers.get('X-Pantry-Rev');
+  if (rev && path !== '/rev') { if (method !== 'GET') state.rev = rev; else state.rev ??= rev; }
   let data = null;
   try { data = await res.json(); } catch { /* empty */ }
   if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
   return data;
+}
+
+/** A thin bar while the app shows its saved copy. */
+function showOffline(on) {
+  let bar = document.getElementById('offline');
+  if (!on) { bar?.remove(); return; }
+  if (bar) return;
+  bar = document.createElement('div');
+  bar.id = 'offline'; bar.className = 'offline'; bar.setAttribute('role', 'status');
+  bar.textContent = 'Offline: showing the last saved copy. Changes can’t be saved.';
+  document.body.append(bar);
 }
 
 function toast(msg) {
@@ -130,6 +151,37 @@ async function boot() {
   state.settings = await api('/settings');
   setLang(state.settings.lang);
   route();
+  if (!state.settings.demo) { registerWorker(); watchOtherPhone(); }
+}
+
+/** Keeps the app and the lists openable without a connection (a shop basement): the worker saves the last answer of every read. */
+function registerWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  // Make sure the lists that matter in a shop are saved even if this phone hasn't opened them yet (once the worker handles this page's requests).
+  const warm = () => ['/items', '/plan', '/shopping', '/settings'].forEach((p) => fetch(`api${p}`, { headers: { 'X-Requested-With': 'pantry' } }).catch(() => {}));
+  navigator.serviceWorker.register('sw.js').then(() => {
+    if (navigator.serviceWorker.controller) warm();
+    else navigator.serviceWorker.addEventListener('controllerchange', warm, { once: true });
+  }).catch(() => { /* no worker: the app works as before, just not offline */ });
+}
+
+/** When the other phone changes something, show it here: ask for the change counter while the app is open and re-draw if it moved. */
+function watchOtherPhone() {
+  let busy = false;
+  const check = async () => {
+    if (busy || document.hidden || state.rev == null) return;
+    busy = true;
+    try {
+      const { rev } = await api('/rev');
+      const editing = document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+      if (rev !== state.rev && !editing) { const keep = rev; route(); state.rev = keep; }
+    } catch { /* offline: try again later */ } finally { busy = false; }
+  };
+  let every = 15000;
+  try { every = Number(localStorage.getItem('pantry-poll-ms')) || every; } catch { /* default */ }
+  setInterval(check, every);
+  document.addEventListener('visibilitychange', check);
+  window.addEventListener('online', check);
 }
 
 // ---------- shell + routing ----------
@@ -172,6 +224,7 @@ function shell(active, content) {
 }
 
 function route() {
+  state.rev = null;
   const id = (location.hash.match(/^#\/(\w+)/) || [])[1] || 'stock';
   ({ stock: viewStock, cook: viewCook, plan: viewPlan, shop: viewShop, more: viewMore }[id] || viewStock)();
 }
@@ -423,7 +476,8 @@ async function viewCook() {
     body = `${section('Ready to cook', mine.filter((r) => !r.missing.length))}
       ${section('Nearly there', mine.filter((r) => r.missing.length && r.missing.length <= 2), 'One or two things to pick up.')}
       ${section('Needs a shop', mine.filter((r) => r.missing.length > 2).slice(0, 6))}
-      ${!mine.length ? '<div class="empty">No recipes yet. Add one with the buttons above.</div>' : ''}`;
+      ${!mine.length ? '<div class="empty">No recipes yet. Add one with the buttons above.</div>' : ''}
+      ${s.total > s.results.length ? `<p class="muted">Showing the ${s.results.length} best matches of ${s.total} recipes. Name an ingredient above to narrow it down.</p>` : ''}`;
   }
 
   shell('cook', `
@@ -446,7 +500,7 @@ async function viewCook() {
   applyFit($app);
   document.getElementById('newr').onclick = () => recipeEditor(null, viewCook);
   document.getElementById('impr').onclick = async () => {
-    const all = await attempt(() => api('/recipes'));
+    const all = await attempt(() => api('/recipes?brief=1'));
     if (all) recipeImport(all.map((r) => r.title), viewCook);
   };
 
@@ -678,7 +732,7 @@ async function viewShop() {
 // ---------- more ----------
 async function viewMore() {
   shell('more', '<div class="boot">Loading…</div>');
-  const recipes = await attempt(() => api('/recipes'));
+  const [recipes, imports] = await Promise.all([attempt(() => api('/recipes?brief=1')), attempt(() => api('/imports'))]);
   if (!recipes) return;
   const st = state.settings;
   shell('more', `
@@ -691,9 +745,15 @@ async function viewMore() {
       <button class="btn" type="submit">Save</button>
     </form>
     <div class="stack"><div class="head"><p class="label">Recipes · ${recipes.length}</p><div class="row"><button class="btn small" id="impr">Import</button><button class="btn small" id="newr">+ New</button></div></div>
-      <div class="list">${recipes.map((r) => `<button class="item" data-r="${r.id}"><div class="main"><div class="name">${esc(r.title)}</div><div class="sub">${r.source === 'starter' ? 'starter' : r.source === 'ai' ? 'from Claude' : 'yours'}${r.minutes ? ' · ' + r.minutes + ' min' : ''}</div></div><span>›</span></button>`).join('')}</div></div>
+      ${recipes.length > 12 ? '<input type="search" id="rsearch" placeholder="Search recipes">' : ''}
+      <div class="list" id="rlist">${recipes.map((r) => `<button class="item" data-r="${r.id}" data-t="${esc(r.title.toLowerCase())}"><div class="main"><div class="name">${esc(r.title)}</div><div class="sub">${r.source === 'starter' ? 'starter' : r.source === 'ai' ? 'from Claude' : 'yours'}${r.minutes ? ' · ' + r.minutes + ' min' : ''}</div></div><span>›</span></button>`).join('')}</div></div>
+    ${(imports || []).length ? `<div class="stack"><p class="label">Imported recipes</p><div class="list">${imports.map((i) => `
+      <div class="item"><div class="main"><div class="name">${esc(`${new Date(i.at.replace(' ', 'T') + 'Z').toLocaleDateString(locale(), { day: 'numeric', month: 'short' })} · ${i.n} ${i.n === 1 ? 'recipe' : 'recipes'}`)}</div><div class="sub">${esc(i.title)}</div></div>
+        <button class="btn small" data-undo="${esc(i.batch)}" data-n="${i.n}">Undo</button></div>`).join('')}</div>
+      <p class="muted">Undo removes the recipes of one import. Recipes you have edited since, and any in this week’s plan, stay.</p></div>` : ''}
     <div class="stack">
       <button class="btn" id="backup">Download a backup</button>
+      ${st.backup ? `<p class="muted">Backed up automatically every day. Latest: ${esc(st.backup)}</p>` : ''}
       ${st.demo ? '<button class="btn" id="demoreset2">Reset demo</button>' : ''}
       <p class="muted">${st.ai ? 'AI is set up.' : st.demo ? 'AI features (photo reading, Claude ideas) are switched off in this demo.' : 'AI is not set up yet: photos and idea suggestions are off.'}</p>
     </div>`);
@@ -711,6 +771,11 @@ async function viewMore() {
   document.getElementById('impr').onclick = () => recipeImport(recipes.map((r) => r.title), viewMore);
   $app.querySelectorAll('[data-r]').forEach((b) => (b.onclick = () => recipeSheet(+b.dataset.r, { onChange: viewMore })));
   document.getElementById('demoreset2')?.addEventListener('click', resetDemo);
+  document.getElementById('rsearch')?.addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    $app.querySelectorAll('#rlist [data-t]').forEach((b) => { b.hidden = !!q && !b.dataset.t.includes(q); });
+  });
+  $app.querySelectorAll('[data-undo]').forEach((b) => (b.onclick = () => undoSheet(b.dataset.undo, +b.dataset.n)));
   document.getElementById('backup').onclick = () => attempt(async () => {
     const data = await api('/export');
     const a = document.createElement('a');
@@ -718,6 +783,19 @@ async function viewMore() {
     a.download = `pantry-backup-${today()}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+}
+
+function undoSheet(batch, n) {
+  sheet(`
+    <h2>Undo this import?</h2>
+    <p class="muted">This removes ${n} ${n === 1 ? 'recipe' : 'recipes'}. Recipes you have edited since, and any in this week’s plan, stay. A copy of everything is saved first.</p>
+    <div class="sticky-actions"><button class="btn danger" type="button" id="undo-go">Remove ${n}</button><button class="btn" type="button" data-close>Cancel</button></div>`, (d) => {
+    d.querySelector('#undo-go').onclick = () => attempt(async () => {
+      const r = await api(`/imports/${encodeURIComponent(batch)}`, { method: 'DELETE' });
+      d.close(); viewMore();
+      toast(r.kept ? `${r.deleted} removed, ${r.kept} kept` : `${r.deleted} removed`);
+    });
   });
 }
 
@@ -813,10 +891,11 @@ function recipeImport(existing, onChange) {
         btn.disabled = true;
         attempt(async () => {
           let saved = 0, skipped = 0, failed = 0, why = '';
+          const batch = `i${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
           for (let i = 0; i < keep.length; i += 40) {
             btn.textContent = `Saving ${Math.min(i + 40, keep.length)} of ${keep.length}…`;
             const part = keep.slice(i, i + 40).map((r) => ({ title: r.title, portions: r.portions, minutes: r.minutes, note: r.note, ingredients: r.ingredients, steps: r.steps }));
-            const res = await api('/recipes/bulk', { method: 'POST', body: { recipes: part } });
+            const res = await api('/recipes/bulk', { method: 'POST', body: { recipes: part, batch } });
             saved += res.saved; skipped += res.skipped; failed += res.failed; why ||= res.why || '';
           }
           d.close(); (onChange || route)();
