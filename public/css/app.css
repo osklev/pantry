@@ -183,3 +183,4 @@ h2 { line-height: 1.2; }
 .suggest button:last-child { border-bottom: 0; }
 .suggest button:hover, .suggest button[aria-selected=true] { background: var(--surface-2, #F2F1EF); }
 .suggest button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#manual { margin-top: 18px; }
