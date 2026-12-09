@@ -49,7 +49,7 @@ try {
 
     await call('/items', 'POST', { name: '§mjölk', qty: 1, unit: 'l', location: 'fridge', expires: soon });
     await call('/items', 'POST', { name: '§salt', location: 'spice' });
-    await call('/recipes', 'POST', { title: '§Pasta', portions: 2, minutes: 20, note: '§anteckning', ingredients: [{ name: '§spagetti', qty: 200, unit: 'g' }, { name: '§mjölk', qty: 1, unit: 'dl' }], steps: ['§koka'] });
+    await call('/recipes', 'POST', { title: '§Pasta', portions: 2, minutes: 20, note: '§anteckning', ingredients: [{ name: '§spagetti', qty: 200, unit: 'g' }, { name: '§mjölk', qty: 1, unit: 'dl' }, { name: '§persilja', qty: null, unit: '', opt: true }], steps: ['§koka'] });
     await call('/recipes', 'POST', { title: '§Soppa', portions: 2, ingredients: [{ name: '§lök', qty: 2, unit: '' }], steps: [] });
     await call('/shopping', 'POST', { name: '§bröd' });
     await call('/recipes/bulk', 'POST', { batch: 'uitest', recipes: Array.from({ length: 14 }, (_, i) => ({ title: `§Importerad ${i}`, ingredients: [{ name: '§ris', qty: null, unit: '' }] })) });
@@ -158,7 +158,7 @@ try {
   });
 
   await test('Check amounts: saved recipes are read again, examples are shown in Swedish, and the fix is applied on request', async () => {
-    const id = (await call('/recipes', 'POST', { title: '§Intervall', portions: 2, ingredients: [{ name: '-2 msk §olja', qty: 1, unit: '' }, { name: 'ca 2 dl §grädde', qty: null, unit: '' }, { name: '§salt', qty: null, unit: '' }], steps: [] })).id;
+    const id = (await call('/recipes', 'POST', { title: '§Intervall', portions: 2, ingredients: [{ name: '-2 msk §olja', qty: 1, unit: '' }, { name: 'ca 2 dl §grädde', qty: null, unit: '' }, { name: '§salt', qty: null, unit: '' }, { name: 'ev §basilika', qty: null, unit: '' }], steps: [] })).id;
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
     await ctx.addInitScript(() => { localStorage.setItem('pantry-lang', 'sv'); localStorage.setItem('pantry-poll-ms', '1000000'); });
     const page = await ctx.newPage();
@@ -166,13 +166,21 @@ try {
     await page.locator('#amounts').click();
     await page.waitForFunction(() => document.querySelector('dialog')?.innerText.includes('kan läsas bättre'), null, { timeout: 8000 });
     const text = await page.locator('dialog').innerText();
-    assert.match(text, /2 rader i 1 recept kan läsas bättre\./);
+    assert.match(text, /3 rader i 1 recept kan läsas bättre\./);
+    assert.match(text, /§basilika valfritt/, 'the optional one is marked, in Swedish');
     assert.match(text, /var: .*§olja/);
     assert.ok(!/can be read|lines? in/.test(text), 'no English left');
     await page.locator('dialog button', { hasText: 'Rätta dem' }).click();
-    await page.waitForFunction(() => document.getElementById('toast')?.innerText.includes('2 rader rättade i 1 recept'), null, { timeout: 8000 });
+    await page.waitForFunction(() => document.getElementById('toast')?.innerText.includes('3 rader rättade i 1 recept'), null, { timeout: 8000 });
     const r = (await call('/recipes')).find((x) => x.id === id);
-    assert.deepEqual(r.ingredients.map((i) => [i.name, i.qty, i.unit]), [['§olja', 2, 'tbsp'], ['§grädde', 2, 'dl'], ['§salt', null, '']]);
+    assert.deepEqual(r.ingredients.map((i) => [i.name, i.qty, i.unit, !!i.opt]), [['§olja', 2, 'tbsp', false], ['§grädde', 2, 'dl', false], ['§salt', null, '', false], ['§basilika', null, '', true]]);
+    // the editor writes the optional line back the way it is typed
+    await page.goto(`${BASE}/#/more`); await page.waitForTimeout(600);
+    await page.locator('[data-r]', { hasText: '§Intervall' }).click(); await page.waitForTimeout(500);
+    assert.match(await page.locator('dialog .ing', { hasText: '§basilika' }).innerText(), /valfritt/);
+    await page.locator('#edit').click(); await page.waitForTimeout(400);
+    assert.match(await page.locator('textarea[name=ing]').inputValue(), /^ev §basilika$/m);
+    await page.locator('dialog [data-close]').last().click();
     await page.locator('#amounts').click();
     await page.waitForFunction(() => document.querySelector('dialog')?.innerText.includes('Alla mängder är redan lästa'), null, { timeout: 8000 });
     await call(`/recipes/${id}`, 'DELETE');

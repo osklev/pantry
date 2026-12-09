@@ -236,6 +236,7 @@ final class Inv
     /** Simulate cooking: subtract what the shelves hold. */
     public static function take(array &$stock, array $ing, float $scale): void
     {
+        if (!empty($ing['opt'])) return;   // whether an optional ingredient was used is not known
         $k = self::key((string) $ing['name']);
         $q = $ing['qty'] ?? null;
         $u = self::unit((string) ($ing['unit'] ?? ''));
@@ -295,6 +296,10 @@ final class Inv
                 $rows[] = $ing + ['status' => $e['missing'] ? 'missing' : 'ok', 'short' => 0.0, 'sub_missing' => array_column($e['missing'], 'name')];
                 continue;
             }
+            if (!empty($ing['opt'])) {   // optional: shown, never counted, never on the shopping list
+                $rows[] = $ing + ['status' => isset($stock[$k]) ? 'ok' : 'optional', 'short' => 0.0];
+                continue;
+            }
             [$status, $short] = self::need($stock, $ing, $scale);
             $total++;
             $row = $ing + ['status' => $status, 'short' => round($short, 1)];
@@ -326,6 +331,7 @@ final class Inv
     /** Take cooked amounts out of the real stock, earliest expiry first. Returns what changed. */
     public static function consume(array $ing, float $scale): ?array
     {
+        if (!empty($ing['opt'])) return null;
         $q = $ing['qty'] ?? null;
         $u = self::unit((string) ($ing['unit'] ?? ''));
         $k = self::key((string) $ing['name']);

@@ -296,7 +296,7 @@ final class Api
                 foreach (array_slice(is_array($f['changes'] ?? null) ? $f['changes'] : [], 0, 40) as $c) {
                     $i = (int) ($c['i'] ?? -1);
                     if (!isset($list[$i]) || !empty($list[$i]['ref']) || mb_strtolower((string) ($list[$i]['name'] ?? '')) !== mb_strtolower((string) ($c['was'] ?? ''))) continue;
-                    $list[$i] = ['name' => (string) ($c['name'] ?? ''), 'qty' => $c['qty'] ?? null, 'unit' => (string) ($c['unit'] ?? '')];
+                    $list[$i] = ['name' => (string) ($c['name'] ?? ''), 'qty' => $c['qty'] ?? null, 'unit' => (string) ($c['unit'] ?? ''), 'opt' => !empty($c['opt'])];
                     $n++;
                 }
                 if (!$n) continue;
@@ -533,7 +533,7 @@ final class Api
             $scale = (float) $pl['portions'] / max(1, $rec['portions']);
             foreach (Inv::flatten($rec['ingredients'], $stock) as $ing) {
                 $k = Inv::key((string) $ing['name']);
-                if ($k === '' || $k === 'water') continue;
+                if ($k === '' || $k === 'water' || !empty($ing['opt'])) continue;   // optional: never shopped for
                 $d = &$demand[$k];
                 $d ??= ['name' => $ing['name'], 'dims' => [], 'units' => [], 'for' => []];
                 $d['for'][$rec['title']] = true;

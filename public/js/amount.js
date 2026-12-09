@@ -7,7 +7,7 @@
 //   "2 x 400 g krossade tomater"  -> 800 g
 //   "5 cl rom", "2 hg skinka"     -> 50 ml, 200 g (the app only keeps g, kg, ml, dl, l, tbsp, tsp)
 //   "en nypa salt", "två burkar"  -> 1 pinch, 2 can
-//   "ev 1 tsk chiliflakes"        -> 1 tsp "chiliflakes (valfritt)"
+//   "ev 1 tsk chiliflakes"        -> 1 tsp chiliflakes, opt: true (also "x (valfritt)"): an optional ingredient is never missing
 //   "salt", "00-mjöl", "10 % grädde" stay as a name without an amount: a near miss is better than a wrong amount.
 
 const FRAC = { '½': 1 / 2, '¼': 1 / 4, '¾': 3 / 4, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': 1 / 8, '⅜': 3 / 8, '⅝': 5 / 8, '⅞': 7 / 8, '⅕': 1 / 5, '⅖': 2 / 5, '⅗': 3 / 5, '⅘': 4 / 5, '⅙': 1 / 6, '⅚': 5 / 6 };
@@ -54,6 +54,7 @@ add('cm', 1, 'cm');
 const WORDS = { en: 1, ett: 1, två: 2, tre: 3, fyra: 4, fem: 5, sex: 6, sju: 7, åtta: 8, nio: 9, tio: 10 };
 const APPROX = /^(?:ca|c:a|cirka|ungefär|ungef|runt|omkring|approx|about|~|≈)(?:\.|(?![\p{L}]))\s*/iu;
 const OPTIONAL = /^(?:ev|evt|eventuellt|valfritt|valfri|valfria)(?:\.|(?![\p{L}]))\s*/iu;
+const TRAIL = /\s*(?:\(\s*(?:valfritt|valfri|ev|evt|eventuellt|optional)\.?\s*\)|,\s*(?:valfritt|valfri|ev|eventuellt|optional))\s*$/i;
 
 function unitAt(rest) {
   const m = rest.match(/^\s*([\p{L}]+)(\.?)(?![\p{L}\p{N}])/u);
@@ -66,7 +67,6 @@ function unitAt(rest) {
 export function parseLine(line) {
   let t = String(line ?? '').trim().replace(/^[-•*·]\s+/, '');
   if (!t) return null;
-  const whole = { name: t, qty: null, unit: '' };
 
   let optional = false;
   for (let go = true; go;) {
@@ -75,7 +75,13 @@ export function parseLine(line) {
     if ((m = t.match(APPROX))) { t = t.slice(m[0].length); go = true; }
     else if ((m = t.match(OPTIONAL))) { t = t.slice(m[0].length); optional = true; go = true; }
   }
-  const tag = (name) => (optional && name && !/valfri/i.test(name) ? `${name} (valfritt)` : name);
+  // the one way out: the name loses a trailing "(valfritt)" and the line is marked optional
+  const done = (name, qty, unit) => {
+    const m = name.match(TRAIL);
+    const opt = optional || (m !== null && m.index > 0);
+    const n = m && m.index > 0 ? name.slice(0, m.index).replace(/[\s,;:]+$/, '') : name;
+    return opt ? { name: n, qty, unit, opt: true } : { name: n, qty, unit };
+  };
 
   let qty = null, rest = t, unit = '', factor = 1;
   const m = t.match(HEAD);
@@ -83,7 +89,7 @@ export function parseLine(line) {
     const lo = num(m[1]), hi = m[2] ? num(m[2]) : lo;
     qty = Math.max(lo, hi);
     rest = t.slice(m[0].length);
-    if (!(qty > 0) || Number.isNaN(qty)) return { ...whole, name: tag(t) };
+    if (!(qty > 0) || Number.isNaN(qty)) return done(t, null, '');
     const x = rest.match(TIMES);
     const after = x && unitAt(rest.slice(x[0].length));
     if (x && after && after.unit !== '') {           // "2 x 400 g"
@@ -109,38 +115,48 @@ export function parseLine(line) {
       qty = 1; unit = u.unit; rest = t.slice(a[0].length + u.length);
     }
   }
-  if (qty == null) return { ...whole, name: tag(t) };
+  if (qty == null) return done(t, null, '');
 
   // "00-mjöl", "10 % grädde", "3-minutersägg": the number belongs to the name
-  if (/^\s*(?:[-–—]\S|%|°)/.test(rest) && !unit) return { ...whole, name: tag(t) };
+  if (/^\s*(?:[-–—]\S|%|°)/.test(rest) && !unit) return done(t, null, '');
 
   const name = rest.replace(/^[\s,;:.]+/, '').replace(/^[-–—]\s+/, '').replace(/^(?:of|av)\s+/i, '').replace(/[\s,;:]+$/, '').trim();
-  if (!name) return { ...whole, name: tag(t) };
-  return { name: tag(name), qty, unit };
+  if (!name) return done(t, null, '');
+  return done(name, qty, unit);
 }
 
 const OLD_FRAGMENT = /^[-–—]\s*\d/;
 const OLD_UNITLESS = /^(?:cm|cl|hg|kvist(?:ar)?|näve|nävar)(?![\p{L}])/iu;
 const LEAD = /^(?:ca|c:a|cirka|ungefär|ev|evt|eventuellt|~)(?:\.|(?![\p{L}]))/iu;
 
+/** The line as it is typed in the recipe editor, so that parseLine(formatLine(x)) gives x back. `label` writes a unit the way the screen does. */
+export function formatLine(i, label = (u) => u) {
+  if (i.ref) return `@${i.name}`;
+  const amount = i.qty != null ? `${Math.round(i.qty * 100) / 100}${i.unit ? ' ' + label(i.unit, i.qty) : ''} ` : '';
+  return `${i.opt ? 'ev ' : ''}${amount}${i.name}`;
+}
+
 /**
  * A saved ingredient whose amount the first parser misread or gave up on: "1-2 msk x" saved as 1 + "-2 msk x",
- * "4 cm ingefära" saved as 4 + "cm ingefära", "ca 2 dl x" saved with no amount at all.
- * Returns { name, qty, unit } when reading it again gives a better answer, otherwise null.
+ * "4 cm ingefära" saved as 4 + "cm ingefära", "ca 2 dl x" saved with no amount at all, "ev x" and "x (valfritt)" that were
+ * never marked optional. Returns { name, qty, unit, opt? } when reading it again gives a better answer, otherwise null.
  */
 export function repairIngredient(ing) {
   if (!ing || ing.ref) return null;
-  const name = String(ing.name ?? ''), q = ing.qty ?? null, unit = ing.unit ?? '';
+  const name = String(ing.name ?? ''), q = ing.qty ?? null, unit = ing.unit ?? '', opt = !!ing.opt;
+  const marked = !opt && (TRAIL.exec(name)?.index ?? 0) > 0;
   let text;
   if (q === null) {
-    if (!LEAD.test(name) && !/^[\d½¼¾⅓⅔⅛]/u.test(name)) return null;
+    if (!LEAD.test(name) && !/^[\d½¼¾⅓⅔⅛]/u.test(name) && !marked) return null;
     text = name;
   } else if (OLD_FRAGMENT.test(name)) text = `${q}${name}`;
   else if (/^(?:[½¼¾⅓⅔⅛]|\d+\/\d+)/u.test(name)) text = `${q} ${name}`;
   else if (unit === '' && OLD_UNITLESS.test(name)) text = `${q} ${name}`;
+  else if (marked) text = `${q}${unit ? ' ' + unit : ''} ${name}`;   // the amount was fine, only "(valfritt)" moves out of the name
   else return null;
   const p = parseLine(text);
-  if (!p || p.qty === null) return null;
-  const same = p.name.toLowerCase() === name.toLowerCase() && p.qty === q && p.unit === unit;
+  if (!p || (p.qty === null && !p.opt)) return null;
+  if (opt) p.opt = true;
+  const same = p.name.toLowerCase() === name.toLowerCase() && p.qty === q && p.unit === unit && !!p.opt === opt;
   return same ? null : p;
 }

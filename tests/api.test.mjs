@@ -284,17 +284,17 @@ try {
     assert.equal((await api('/imports/bad%20id', 'DELETE')).status, 404);
   });
   await test('amounts read wrongly before can be fixed in place: only the lines that changed, still in their import, and a stale change is skipped', async () => {
-    const old = [{ name: '-2 msk crispy chili oil', qty: 1, unit: '' }, { name: 'ca 50 g ansjovis', qty: null, unit: '' }, { name: 'smör', qty: 50, unit: 'g' }, { name: 'ev salt', qty: null, unit: '' }];
+    const old = [{ name: '-2 msk crispy chili oil', qty: 1, unit: '' }, { name: 'ca 50 g ansjovis', qty: null, unit: '' }, { name: 'smör', qty: 50, unit: 'g' }, { name: 'ev salt', qty: null, unit: '' }, { name: 'korianderblad (valfritt)', qty: 1, unit: 'bunch' }];
     await ok('/recipes/bulk', 'POST', { recipes: [{ title: 'Amounts 1', portions: 2, ingredients: old, steps: [] }], batch: 'amt1' });
     const mine = async () => (await ok('/recipes')).find((r) => r.title === 'Amounts 1');
     const r = await mine();
     const changes = [];
     r.ingredients.forEach((ing, i) => { const p = repairIngredient(ing); if (p) changes.push({ i, was: ing.name, ...p }); });
-    assert.equal(changes.length, 2, 'two lines can be read better, "ev salt" has no amount to find');
+    assert.equal(changes.length, 4, 'four lines can be read better: two amounts, and two that are optional');
     const res = await ok('/recipes/amounts', 'POST', { fixes: [{ id: r.id, changes }] });
-    assert.deepEqual(res, { recipes: 1, lines: 2 });
+    assert.deepEqual(res, { recipes: 1, lines: 4 });
     const after = await mine();
-    assert.deepEqual(after.ingredients.map((i) => [i.name, i.qty, i.unit]), [['crispy chili oil', 2, 'tbsp'], ['ansjovis', 50, 'g'], ['smör', 50, 'g'], ['ev salt', null, '']]);
+    assert.deepEqual(after.ingredients.map((i) => [i.name, i.qty, i.unit, !!i.opt]), [['crispy chili oil', 2, 'tbsp', false], ['ansjovis', 50, 'g', false], ['smör', 50, 'g', false], ['salt', null, '', true], ['korianderblad', 1, 'bunch', true]]);
     assert.ok((await ok('/imports')).some((i) => i.batch === 'amt1'), 'the recipe stays in its import');
     assert.deepEqual(await ok('/recipes/amounts', 'POST', { fixes: [{ id: r.id, changes }] }), { recipes: 0, lines: 0 }, 'a change whose line was already rewritten is skipped');
     await ok('/imports/amt1', 'DELETE');
@@ -322,6 +322,23 @@ try {
     assert.equal(await stockOf(), 3, 'a second phone ticking the same line adds nothing');
     assert.equal((await send('/shopping/9999', 'DELETE', null, 'optest-del-0001')).status, 200, 'removing a line that is gone is fine');
     assert.equal((await fetch(`http://127.0.0.1:${APP}/api/shopping`, { method: 'POST', body: '{"name":"x"}', headers: { 'X-Requested-With': 'pantry', 'X-Op-Id': 'bad id!' } })).status, 200, 'an unusable id is ignored, not an error');
+  });
+  await test('optional ingredients are shown but never missing, never shopped for, and not taken from stock when cooked', async () => {
+    await ok('/plan/clear', 'POST');
+    await ok('/items', 'POST', { name: 'opt ris', qty: 500, unit: 'g', location: 'pantry' });
+    await ok('/items', 'POST', { name: 'opt chili', qty: 2, unit: 'tbsp', location: 'pantry' });
+    const id = (await ok('/recipes', 'POST', { title: 'Opt 1', portions: 2, steps: [], ingredients: [
+      { name: 'opt ris', qty: 200, unit: 'g' }, { name: 'opt koriander', qty: 1, unit: 'bunch', opt: true }, { name: 'opt chili', qty: 1, unit: 'tbsp', opt: true }] })).id;
+    const c = await ok(`/recipes/${id}/check?portions=2`);
+    assert.deepEqual([c.total, c.have, c.missing.length], [1, 1, 0], 'only the required ingredient counts');
+    assert.deepEqual(c.ingredients.map((i) => [i.status, !!i.opt]), [['ok', false], ['optional', true], ['ok', true]]);
+    await ok('/plan', 'POST', { recipe_id: id, portions: 2 });
+    const shop = await ok('/shopping');
+    assert.ok(!shop.plan.some((p) => p.name.startsWith('opt ')), 'nothing to buy');
+    await ok(`/recipes/${id}/cooked`, 'POST', { portions: 2 });
+    const left = Object.fromEntries((await ok('/items')).filter((i) => i.name.startsWith('opt ')).map((i) => [i.name, i.qty]));
+    assert.deepEqual(left, { 'opt ris': 300, 'opt chili': 2 }, 'the required one is used, the optional one is left alone');
+    await ok('/plan/clear', 'POST');
   });
   await test('every change moves a counter the other phone can ask for', async () => {
     const get = async () => (await fetch(`http://127.0.0.1:${APP}/api/rev`, { headers: { 'X-Requested-With': 'pantry' } })).headers.get('X-Pantry-Rev');

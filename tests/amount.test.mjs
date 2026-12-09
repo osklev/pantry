@@ -1,12 +1,13 @@
 // Amount reading: node tests/amount.test.mjs
-import { parseLine, repairIngredient } from '../public/js/amount.js';
+import { parseLine, repairIngredient, formatLine } from '../public/js/amount.js';
 
 let fails = 0, n = 0;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-function line(text, name, qty, unit = '') {
+function line(text, name, qty, unit = '', opt = false) {
   n++;
   const got = parseLine(text);
-  if (!same(got, { name, qty, unit })) { fails++; console.log(`✗ parseLine(${JSON.stringify(text)})\n   want ${JSON.stringify({ name, qty, unit })}\n   got  ${JSON.stringify(got)}`); }
+  const want = opt ? { name, qty, unit, opt: true } : { name, qty, unit };
+  if (!same(got, want)) { fails++; console.log(`✗ parseLine(${JSON.stringify(text)})\n   want ${JSON.stringify(want)}\n   got  ${JSON.stringify(got)}`); }
 }
 function fix(ing, want) {
   n++;
@@ -85,12 +86,15 @@ line('enbär', 'enbär', null);
 line('a pinch of salt', 'salt', 1, 'pinch');
 line('- 2 dl mjölk', 'mjölk', 2, 'dl');
 
-// optional
-line('ev 1 tsk chiliflakes', 'chiliflakes (valfritt)', 1, 'tsp');
-line('ev 0,5-1 chilifrukt, hackad', 'chilifrukt, hackad (valfritt)', 1);
-line('ev salt', 'salt (valfritt)', null);
-line('valfritt 2 dl grädde', 'grädde (valfritt)', 2, 'dl');
-line('ev korianderblad (valfritt)', 'korianderblad (valfritt)', null);
+// optional: a flag, not part of the name
+line('ev 1 tsk chiliflakes', 'chiliflakes', 1, 'tsp', true);
+line('ev 0,5-1 chilifrukt, hackad', 'chilifrukt, hackad', 1, '', true);
+line('ev salt', 'salt', null, '', true);
+line('valfritt 2 dl grädde', 'grädde', 2, 'dl', true);
+line('korianderblad (valfritt)', 'korianderblad', null, '', true);
+line('1 knippe persilja, valfritt', 'persilja', 1, 'bunch', true);
+line('2 msk smör (ev)', 'smör', 2, 'tbsp', true);
+line('(valfritt)', '(valfritt)', null);          // a name that is only the marker stays
 
 // numbers that belong to the name
 line('00-mjöl', '00-mjöl', null);
@@ -106,17 +110,40 @@ fix({ name: 'cm färsk ingefära', qty: 4, unit: '' }, { name: 'färsk ingefära
 fix({ name: 'ca 50 g ansjovis', qty: null, unit: '' }, { name: 'ansjovis', qty: 50, unit: 'g' });
 fix({ name: 'ca 500-600 g vit fisk (sej, kolja, torsk)', qty: null, unit: '' }, { name: 'vit fisk (sej, kolja, torsk)', qty: 600, unit: 'g' });
 fix({ name: 'ca 2 klyftor vitlök', qty: null, unit: '' }, { name: 'vitlök', qty: 2, unit: 'clove' });
-fix({ name: 'ev 1 tsk chiliflakes', qty: null, unit: '' }, { name: 'chiliflakes (valfritt)', qty: 1, unit: 'tsp' });
+fix({ name: 'ev 1 tsk chiliflakes', qty: null, unit: '' }, { name: 'chiliflakes', qty: 1, unit: 'tsp', opt: true });
+fix({ name: 'ev salt', qty: null, unit: '' }, { name: 'salt', qty: null, unit: '', opt: true });
+fix({ name: 'salta jordnötter (valfritt)', qty: null, unit: '' }, { name: 'salta jordnötter', qty: null, unit: '', opt: true });
+fix({ name: 'korianderblad (valfritt)', qty: 1, unit: 'bunch' }, { name: 'korianderblad', qty: 1, unit: 'bunch', opt: true });
 fix({ name: '½ dl mjölk', qty: 1, unit: '' }, { name: 'mjölk', qty: 1.5, unit: 'dl' });
 // left alone
 fix({ name: 'salt', qty: null, unit: '' }, null);
-fix({ name: 'ev salt', qty: null, unit: '' }, null);
+fix({ name: 'salt', qty: null, unit: '', opt: true }, null);          // already optional
 fix({ name: 'plättar (ca 16 st)', qty: null, unit: '' }, null);
 fix({ name: 'capunti', qty: null, unit: '' }, null);
 fix({ name: 'lök', qty: 2, unit: 'pcs' }, null);
 fix({ name: 'smör', qty: 50, unit: 'g' }, null);
 fix({ name: 'pulled pork', qty: null, unit: '', ref: 7 }, null);
 fix({ name: 'cm', qty: 4, unit: 'cm' }, null);
+
+// what the editor shows is read back as the same ingredient, in either language's unit words
+const sv = { tbsp: 'msk', tsp: 'tsk', pinch: 'nypa', pack: 'förp', clove: (q) => (q === 1 ? 'klyfta' : 'klyftor'), bunch: 'knippe', can: (q) => (q === 1 ? 'burk' : 'burkar'), slice: (q) => (q === 1 ? 'skiva' : 'skivor'), sprig: (q) => (q === 1 ? 'kvist' : 'kvistar'), handful: (q) => (q === 1 ? 'näve' : 'nävar') };
+const label = (u, q) => (typeof sv[u] === 'function' ? sv[u](q) : sv[u] ?? u);
+for (const ing of [
+  { name: 'mjöl', qty: 2.5, unit: 'dl' }, { name: 'salt', qty: null, unit: '' }, { name: 'ägg', qty: 3, unit: '' }, { name: 'vitlök', qty: 2, unit: 'clove' },
+  { name: 'ingefära', qty: 4, unit: 'cm' }, { name: 'timjan', qty: 3, unit: 'sprig' }, { name: 'spenat', qty: 1, unit: 'handful' }, { name: 'krossade tomater', qty: 2, unit: 'can' },
+  { name: 'chiliflakes', qty: 1, unit: 'tsp', opt: true }, { name: 'persilja', qty: null, unit: '', opt: true }, { name: 'kycklinglårfilé (ekologisk), skuren', qty: 500, unit: 'g' },
+  { name: '00-mjöl', qty: null, unit: '' }, { name: 'smör', qty: 0.33, unit: 'dl' }, { name: 'pasta', qty: 1, unit: 'pack' }, { name: 'bacon', qty: 4, unit: 'slice' }, { name: 'kanel', qty: 1, unit: 'ml' },
+]) {
+  for (const lab of [(u) => u, label]) {
+    n++;
+    const text = formatLine(ing, lab);
+    const back = parseLine(text);
+    const want = { name: ing.name, qty: ing.qty, unit: ing.unit, ...(ing.opt ? { opt: true } : {}) };
+    if (!same(back, want)) { fails++; console.log(`✗ round trip ${JSON.stringify(text)}\n   want ${JSON.stringify(want)}\n   got  ${JSON.stringify(back)}`); }
+  }
+}
+n++;
+if (formatLine({ name: 'Pulled pork', qty: null, unit: '', ref: 3 }) !== '@Pulled pork') { fails++; console.log('✗ a recipe link is written with @'); }
 
 console.log(fails ? `${fails} of ${n} amount checks failed` : `all ${n} amount checks pass`);
 process.exit(fails ? 1 : 0);

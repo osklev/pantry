@@ -1,7 +1,7 @@
 // Pantry: a small single-page app. Vanilla JS, no build step.
 import { lang, setLang, locale, uLabel } from './i18n.js';
 import { parseRecipes, parseRecipeCsv } from './recipeparse.js';
-import { parseLine, repairIngredient } from './amount.js';
+import { parseLine, repairIngredient, formatLine } from './amount.js';
 import { createQueue, queueable, opId, applyQueue, tempId } from './queue.js';
 
 const $app = document.getElementById('app');
@@ -575,13 +575,13 @@ async function recipeSheet(id, opts = {}) {
   if (!c) return;
   const r = c.recipe;
   const done = onChange || route;
-  const mark = (i) => (i.status === 'ok' ? '<span class="good">✓</span>' : i.status === 'short' ? '<span class="warn">±</span>' : '<span class="bad">✗</span>');
+  const mark = (i) => (i.status === 'ok' ? '<span class="good">✓</span>' : i.status === 'optional' ? '<span class="muted">○</span>' : i.status === 'short' ? '<span class="warn">±</span>' : '<span class="bad">✗</span>');
   const sc = c.portions / Math.max(1, r.portions);
   sheet(`
     <div><h2>${esc(r.title)}</h2>
     <p class="muted">${r.minutes ? r.minutes + ' min · ' : ''}${c.portions} portions · ${r.source === 'ai' ? 'from Claude' : r.source === 'starter' ? 'starter recipe' : 'yours'}</p></div>
     ${r.note ? `<div class="note">${esc(r.note)}</div>` : ''}
-    <div>${c.ingredients.map((i) => `<div class="ing"><span class="mark">${mark(i)}</span><span>${i.ref ? `<button class="linkbtn" data-ref="${i.ref}">${esc(i.name)}</button>${i.sub_missing?.length ? ` <span class="warn">(need ${esc(i.sub_missing.join(', '))})</span>` : ''}` : esc(i.name)}${i.status === 'short' ? ` <span class="warn">(short ${esc(num(i.short))} ${esc(uLabel(i.unit, i.short))})</span>` : ''}${i.expires ? ' <span class="tag accent">use soon</span>' : ''}</span><span class="q">${esc(i.qty == null ? '' : amount(Math.round(i.qty * sc * 10) / 10, i.unit))}</span></div>`).join('')}</div>
+    <div>${c.ingredients.map((i) => `<div class="ing"><span class="mark">${mark(i)}</span><span>${i.ref ? `<button class="linkbtn" data-ref="${i.ref}">${esc(i.name)}</button>${i.sub_missing?.length ? ` <span class="warn">(need ${esc(i.sub_missing.join(', '))})</span>` : ''}` : esc(i.name)}${i.status === 'short' ? ` <span class="warn">(short ${esc(num(i.short))} ${esc(uLabel(i.unit, i.short))})</span>` : ''}${i.opt ? ' <span class="muted">optional</span>' : ''}${i.expires ? ' <span class="tag accent">use soon</span>' : ''}</span><span class="q">${esc(i.qty == null ? '' : amount(Math.round(i.qty * sc * 10) / 10, i.unit))}</span></div>`).join('')}</div>
     ${r.steps.length ? `<ol class="steps">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
     <div class="sticky-actions">
       ${planId ? '<button class="btn primary" id="replace">Replace this dinner</button>' : '<button class="btn primary" id="plan">Add to this week</button>'}
@@ -854,17 +854,17 @@ function amountsSheet() {
       (r.ingredients || []).forEach((ing, i) => {
         const p = repairIngredient(ing);
         if (!p) return;
-        changes.push({ i, was: ing.name, name: p.name, qty: p.qty, unit: p.unit });
-        const was = `${ing.qty != null ? amount(ing.qty, ing.unit) + ' ' : ''}${ing.name}`, now = `${amount(p.qty, p.unit)} ${p.name}`;
+        changes.push({ i, was: ing.name, name: p.name, qty: p.qty, unit: p.unit, opt: !!p.opt });
+        const was = `${ing.qty != null ? amount(ing.qty, ing.unit) + ' ' : ''}${ing.name}`, now = `${p.qty != null ? amount(p.qty, p.unit) + ' ' : ''}${p.name}`;
         // examples that read differently first; a unit that was stuck to the name ("4" + "cm ingefära") looks the same on screen
-        (was === now ? plain : sample).push([was === now ? `${ing.qty} + "${ing.name}"` : was, now]);
+        (was === now && !p.opt ? plain : sample).push([was === now && !p.opt ? `${ing.qty} + "${ing.name}"` : was, now, !!p.opt]);
       });
       if (changes.length) { fixes.push({ id: r.id, changes }); lines += changes.length; }
     }
     const text = d.querySelector('#am-text');
     if (!fixes.length) { text.textContent = 'All amounts are already read as well as the app can.'; return; }
     text.outerHTML = `<p>${lines} ${lines === 1 ? 'line' : 'lines'} in ${fixes.length} ${fixes.length === 1 ? 'recipe' : 'recipes'} can be read better.</p>
-      <div class="list">${[...sample, ...plain].slice(0, 6).map(([a, b]) => `<div class="item"><div class="main"><div class="name">${esc(b)}</div><div class="sub">was: ${esc(a)}</div></div></div>`).join('')}</div>
+      <div class="list">${[...sample, ...plain].slice(0, 6).map(([a, b, opt]) => `<div class="item"><div class="main"><div class="name">${esc(b)}${opt ? ' <span class="muted">optional</span>' : ''}</div><div class="sub">was: ${esc(a)}</div></div></div>`).join('')}</div>
       <p class="muted">A range like 1-2 msk counts as the larger amount. A copy of everything is saved first, and the recipes stay in their import.</p>`;
     const go = document.createElement('button');
     go.className = 'btn'; go.type = 'button'; go.textContent = 'Fix them';
@@ -1015,7 +1015,7 @@ function recipeImport(existing, onChange) {
 }
 
 function recipeEditor(r, onChange) {
-  const ingText = (r?.ingredients || []).map((i) => i.ref ? `@${i.name}` : `${i.qty != null ? num(i.qty) + (i.unit ? ' ' + uLabel(i.unit, i.qty) : '') + ' ' : ''}${i.name}`).join('\n');
+  const ingText = (r?.ingredients || []).map((i) => formatLine(i, uLabel)).join('\n');
   sheet(`
     <h2>${r ? 'Edit recipe' : 'New recipe'}</h2>
     <form id="f" class="stack">
@@ -1023,6 +1023,7 @@ function recipeEditor(r, onChange) {
       <div class="row"><label class="field grow">Portions<input type="number" name="portions" min="1" value="${r?.portions ?? 2}"></label>
         <label class="field grow">Minutes<input type="number" name="minutes" min="1" value="${r?.minutes ?? ''}"></label></div>
       <label class="field">Ingredients, one per line (amount, unit, name)<textarea name="ing" placeholder="200 g spaghetti&#10;3 cloves garlic&#10;salt" required>${esc(ingText)}</textarea></label>
+      <p class="muted">Start a line with “ev” for an optional ingredient: it never counts as missing and stays off the shopping list.</p>
       <p class="muted">Start a line with @ to use another of your recipes, for example @Pulled pork. It shows as a link, and its ingredients go on the shopping list without amounts.</p>
       <label class="field">Steps, one per line<textarea name="steps">${esc((r?.steps || []).join('\n'))}</textarea></label>
       <label class="field">Note (optional, e.g. baby tip)<input type="text" name="note" maxlength="300" value="${esc(r?.note ?? '')}"></label>

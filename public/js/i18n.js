@@ -113,6 +113,8 @@ const D = {
   'Untick what you don’t want. You can edit a recipe afterwards.': 'Avmarkera det du inte vill ha. Du kan redigera ett recept efteråt.',
   'Edit recipe': 'Redigera recept', 'New recipe': 'Nytt recept', Title: 'Titel', Minutes: 'Minuter',
   'Ingredients, one per line (amount, unit, name)': 'Ingredienser, en per rad (mängd, enhet, namn)',
+  'optional': 'valfritt',
+  'Start a line with “ev” for an optional ingredient: it never counts as missing and stays off the shopping list.': 'Börja en rad med ”ev” för en valfri ingrediens: den räknas aldrig som saknad och kommer inte med på inköpslistan.',
   '200 g spaghetti\n3 cloves garlic\nsalt': '200 g spagetti\n3 klyftor vitlök\nsalt',
   'Steps, one per line': 'Steg, ett per rad', 'Note (optional, e.g. baby tip)': 'Notering (valfritt, t.ex. tips för bebisen)',
   Delete: 'Ta bort', 'Recipe saved': 'Receptet sparat', 'Recipe deleted': 'Receptet borttaget',

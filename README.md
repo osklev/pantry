@@ -83,9 +83,12 @@ a message. While the app is open it asks for a change counter (`GET /api/rev`, h
 when the other phone changed something, unless a sheet is open or a field is being typed in.
 
 **Amounts:** `public/js/amount.js` reads an ingredient line ("ca 2 dl", "1-2 msk", "½ tsk", "1 1/2 dl", "5 cl", "2 x 400 g",
-"en nypa", "ev 1 tsk x"). A range counts as its larger end, "ev" adds "(valfritt)" to the name, cl and hg become ml and g. More >
-Check amounts reads the saved recipes again with it and fixes lines the first reader got wrong (after a backup; recipes stay in
-their import).
+"en nypa", "ev 1 tsk x"). A range counts as its larger end, cl and hg become ml and g. More > Check amounts reads the saved
+recipes again with it and fixes lines the first reader got wrong (after a backup; recipes stay in their import).
+
+**Optional ingredients:** a line that starts with "ev" (or ends with "(valfritt)") is saved with `opt: true`. It shows as "optional"
+in the recipe, never counts as missing (so it doesn't change "all in stock" or the ranking), stays off the shopping list, and is
+not taken from stock when you cook. The recipe editor writes it back as "ev …".
 
 **Size envelope:** built for one household (two people) and up to about 2 000 recipes and 1 000 stock items. Cook gets only the
 60 best matches, the recipe list is sent without ingredients and steps, and the tests fail if 1 000 recipes make those payloads grow.
