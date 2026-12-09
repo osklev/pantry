@@ -847,7 +847,7 @@ function amountsSheet() {
   sheet('<h2>Check amounts</h2><p class="muted" id="am-text">Reading every saved recipe again…</p><div class="sticky-actions"><button class="btn" type="button" data-close>Close</button></div>', async (d) => {
     const all = await attempt(() => api('/recipes'));
     if (!all || !d.isConnected) { d.close(); return; }
-    const fixes = [], sample = [];
+    const fixes = [], sample = [], plain = [];
     let lines = 0;
     for (const r of all) {
       const changes = [];
@@ -855,14 +855,16 @@ function amountsSheet() {
         const p = repairIngredient(ing);
         if (!p) return;
         changes.push({ i, was: ing.name, name: p.name, qty: p.qty, unit: p.unit });
-        if (sample.length < 6) sample.push([`${ing.qty != null ? amount(ing.qty, ing.unit) + ' ' : ''}${ing.name}`, `${amount(p.qty, p.unit)} ${p.name}`]);
+        const was = `${ing.qty != null ? amount(ing.qty, ing.unit) + ' ' : ''}${ing.name}`, now = `${amount(p.qty, p.unit)} ${p.name}`;
+        // examples that read differently first; a unit that was stuck to the name ("4" + "cm ingefära") looks the same on screen
+        (was === now ? plain : sample).push([was === now ? `${ing.qty} + "${ing.name}"` : was, now]);
       });
       if (changes.length) { fixes.push({ id: r.id, changes }); lines += changes.length; }
     }
     const text = d.querySelector('#am-text');
     if (!fixes.length) { text.textContent = 'All amounts are already read as well as the app can.'; return; }
     text.outerHTML = `<p>${lines} ${lines === 1 ? 'line' : 'lines'} in ${fixes.length} ${fixes.length === 1 ? 'recipe' : 'recipes'} can be read better.</p>
-      <div class="list">${sample.map(([a, b]) => `<div class="item"><div class="main"><div class="name">${esc(b)}</div><div class="sub">was: ${esc(a)}</div></div></div>`).join('')}</div>
+      <div class="list">${[...sample, ...plain].slice(0, 6).map(([a, b]) => `<div class="item"><div class="main"><div class="name">${esc(b)}</div><div class="sub">was: ${esc(a)}</div></div></div>`).join('')}</div>
       <p class="muted">A range like 1-2 msk counts as the larger amount. A copy of everything is saved first, and the recipes stay in their import.</p>`;
     const go = document.createElement('button');
     go.className = 'btn'; go.type = 'button'; go.textContent = 'Fix them';
