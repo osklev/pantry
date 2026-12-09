@@ -3,9 +3,11 @@
 Oskar's household stock, recipe and weekly dinner app, at pantry.oskarlevinson.co. Used by Oskar and his partner.
 He chose no login. Keep the API capped (`ai_calls_per_day`) and the site noindex. Read README.md for how it works and deploys.
 
-- Same stack and look as the finance app: PHP 8.1+ with SQLite on netcup shared hosting (no long-running server),
-  vanilla JS, no build step, no dependencies. Dark first, Bricolage Grotesque headlines, Geist body, Geist Mono labels,
-  violet accent only for small details.
+- Same stack as the finance app: PHP 8.1+ with SQLite on netcup shared hosting (no long-running server),
+  vanilla JS, no build step, no dependencies.
+- Look (changed 9 Dec 2026, Oskar did not want it to resemble his portfolio): light, warm and editorial, inspired by
+  thekitchn.com, kitchenlab.se, bobo.store and saltbook.co. Cream paper background, warm ink, terracotta accent,
+  Fraunces headlines, Figtree body. No photos: type and colour only. Light only.
 - The page's Content-Security-Policy blocks inline styles and scripts: no `style=""` attributes or `<style>` in markup
   (set widths from JS via the CSSOM), no inline handlers.
 - The Anthropic API key lives only in server-side config.php. The browser never sees it. Everything from Claude is
