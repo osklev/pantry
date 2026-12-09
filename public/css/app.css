@@ -57,6 +57,7 @@ h2 { font-family: var(--display); font-weight: 500; font-size: 26px; letter-spac
 .between { justify-content: space-between; }
 .grow { flex: 1; min-width: 0; }
 .wrap { flex-wrap: wrap; }
+.row.wrap > .btn.grow { flex: 1 1 auto; min-width: max-content; }
 .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 
 .btn { min-height: 50px; padding: 0 24px; border-radius: 22px; border: 1px solid var(--line-2); background: var(--surface); color: var(--text); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; font-size: 15px; }
