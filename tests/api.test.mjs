@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import { parseRecipes } from '../public/js/recipeparse.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dir = mkdtempSync(join(tmpdir(), 'pantry-test-'));
@@ -234,6 +235,16 @@ try {
   await test('switching back to English restores the English starters', async () => {
     await ok('/settings', 'PUT', { lang: 'en' });
     assert.ok((await ok('/recipes')).some((r) => r.title === 'Spaghetti bolognese'));
+  });
+
+  await test('pasted recipe text is split into recipes (Swedish and English labels)', async () => {
+    const sv = parseRecipes('RECEPT 1\nTitel: Pasta\nPortioner: 3\nMinuter: 20\nIngredienser:\n300 g spagetti\n2 klyftor vitlök\nSteg:\nKoka.\nBlanda.\nNotering: Hacka fint.\n\nRECEPT 2\nTitel: Soppa\nIngredienser:\n1 st lök\nSteg:\n1. Fräs.');
+    assert.equal(sv.length, 2);
+    assert.deepEqual([sv[0].title, sv[0].portions, sv[0].minutes, sv[0].ingredients.length, sv[0].steps.length, sv[0].note], ['Pasta', 3, 20, 2, 2, 'Hacka fint.']);
+    assert.deepEqual(sv[1].steps, ['Fräs.']);
+    const en = parseRecipes('Title: Eggs\nServings: 2\nIngredients:\n- 4 eggs\nMethod:\nBoil\n\nTitle: Toast\nIngredients:\n2 slices bread');
+    assert.deepEqual(en.map((r) => r.title), ['Eggs', 'Toast']);
+    assert.deepEqual(parseRecipes('just some text'), []);
   });
 
   console.log(`\n${passed} checks passed`);

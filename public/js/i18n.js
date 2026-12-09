@@ -85,6 +85,10 @@ const D = {
   '+ New': '+ Nytt', starter: 'start', 'from Claude': 'från Claude', yours: 'eget', 'Download a backup': 'Ladda ner en säkerhetskopia',
   'AI is set up.': 'AI är inställt.', 'AI is not set up yet: photos and idea suggestions are off.': 'AI är inte inställt än: foton och idéförslag är avstängda.',
   Saved: 'Sparat',
+  Import: 'Importera', 'Import recipes': 'Importera recept', Recipes: 'Recept', 'Read recipes': 'Läs recepten', 'Save recipes': 'Spara recepten',
+  'Paste one or more recipes. Each starts with Title, then Portions, Minutes, Ingredients (one per line), Steps (one per line) and an optional Note. Several recipes can follow each other.': 'Klistra in ett eller flera recept. Varje recept börjar med Titel, sedan Portioner, Minuter, Ingredienser (en per rad), Steg (ett per rad) och en valfri Notering. Flera recept kan följa efter varandra.',
+  'Found no recipes. Each one needs a Title and Ingredients or Steps.': 'Hittade inga recept. Varje recept behöver en titel samt ingredienser eller steg.',
+  'Untick what you don’t want. You can edit a recipe afterwards.': 'Avmarkera det du inte vill ha. Du kan redigera ett recept efteråt.',
   'Edit recipe': 'Redigera recept', 'New recipe': 'Nytt recept', Title: 'Titel', Minutes: 'Minuter',
   'Ingredients, one per line (amount, unit, name)': 'Ingredienser, en per rad (mängd, enhet, namn)',
   '200 g spaghetti\n3 cloves garlic\nsalt': '200 g spagetti\n3 klyftor vitlök\nsalt',
@@ -104,6 +108,8 @@ const D = {
 
 const n1 = (n, one, many) => (Number(n) === 1 ? one : many);
 const P = [
+  [/^(\d+) portions(?: · (\d+) min)? · (\d+) ingredients · (\d+) steps( · already saved)?$/, (p, m, i, st, dup) => `${p} portioner${m ? ' · ' + m + ' min' : ''} · ${i} ingredienser · ${st} steg${dup ? ' · redan sparat' : ''}`],
+  [/^(\d+) recipes saved$/, (n) => `${n} recept sparade`],
   // [regex, replacement(…groups), required parent class]
   [/^(\d+) items in fridge, freezer, pantry and spice rack$/, (n) => `${n} ${n1(n, 'vara', 'varor')} i kyl, frys, skafferi och kryddhylla`],
   [/^(\d+) to use soon$/, (n) => `${n} att använda snart`],

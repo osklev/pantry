@@ -1,5 +1,6 @@
 // Pantry: a small single-page app. Vanilla JS, no build step.
 import { lang, setLang, locale, uLabel } from './i18n.js';
+import { parseRecipes } from './recipeparse.js';
 
 const $app = document.getElementById('app');
 const state = { settings: { portions: 3, meals: 5, household: '', ai: false }, stockFilter: 'all', stockSearch: '', ideas: [], wish: '', anchors: [] };
@@ -642,7 +643,7 @@ async function viewMore() {
       <label class="field">Portions per dinner (a baby counts as about half)<input type="number" name="portions" min="1" max="12" value="${st.portions}"></label>
       <button class="btn" type="submit">Save</button>
     </form>
-    <div class="stack"><div class="head"><p class="label">Recipes · ${recipes.length}</p><button class="btn small" id="newr">+ New</button></div>
+    <div class="stack"><div class="head"><p class="label">Recipes · ${recipes.length}</p><div class="row"><button class="btn small" id="impr">Import</button><button class="btn small" id="newr">+ New</button></div></div>
       <div class="list">${recipes.map((r) => `<button class="item" data-r="${r.id}"><div class="main"><div class="name">${esc(r.title)}</div><div class="sub">${r.source === 'starter' ? 'starter' : r.source === 'ai' ? 'from Claude' : 'yours'}${r.minutes ? ' · ' + r.minutes + ' min' : ''}</div></div><span>›</span></button>`).join('')}</div></div>
     <div class="stack">
       <button class="btn" id="backup">Download a backup</button>
@@ -659,6 +660,7 @@ async function viewMore() {
     viewMore();
   });
   document.getElementById('newr').onclick = () => recipeEditor(null, viewMore);
+  document.getElementById('impr').onclick = () => recipeImport(recipes.map((r) => r.title), viewMore);
   $app.querySelectorAll('[data-r]').forEach((b) => (b.onclick = () => recipeSheet(+b.dataset.r, { onChange: viewMore })));
   document.getElementById('backup').onclick = () => attempt(async () => {
     const data = await api('/export');
@@ -667,6 +669,49 @@ async function viewMore() {
     a.download = `pantry-backup-${today()}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+}
+
+/** Paste one or more recipes as text, check what was understood, save them all. */
+function recipeImport(existing, onChange) {
+  const have = new Set(existing.map((t) => t.trim().toLowerCase()));
+  sheet(`
+    <h2>Import recipes</h2>
+    <p class="muted">Paste one or more recipes. Each starts with Title, then Portions, Minutes, Ingredients (one per line), Steps (one per line) and an optional Note. Several recipes can follow each other.</p>
+    <form id="f" class="stack">
+      <label class="field">Recipes<textarea name="text" rows="12" required></textarea></label>
+      <div class="sticky-actions"><button class="btn primary" type="submit">Read recipes</button><button class="btn" type="button" data-close>Cancel</button></div>
+    </form>`, (d) => {
+    d.querySelector('#f').onsubmit = (e) => {
+      e.preventDefault();
+      const found = parseRecipes(e.target.text.value);
+      if (!found.length) { toast('Found no recipes. Each one needs a Title and Ingredients or Steps.'); return; }
+      const drafts = found.map((r) => ({
+        title: r.title, portions: r.portions || 2, minutes: r.minutes, note: r.note.slice(0, 300),
+        ingredients: r.ingredients.map(parseLine).filter(Boolean), steps: r.steps,
+        dup: have.has(r.title.trim().toLowerCase()),
+      }));
+      d.querySelector('.body').innerHTML = `
+        <h2>Check before saving</h2>
+        <p class="muted">Untick what you don’t want. You can edit a recipe afterwards.</p>
+        <form id="rev" class="stack">${drafts.map((r, n) => `
+          <label class="imp ${r.dup ? 'off' : ''}"><input type="checkbox" name="keep" data-n="${n}" ${r.dup ? '' : 'checked'}>
+            <span class="main"><span class="name">${esc(r.title)}</span>
+              <span class="sub">${r.portions} portions${r.minutes ? ' · ' + r.minutes + ' min' : ''} · ${r.ingredients.length} ingredients · ${r.steps.length} steps${r.dup ? ' · already saved' : ''}</span></span></label>`).join('')}
+          <div class="sticky-actions"><button class="btn primary" type="submit">Save recipes</button><button class="btn" type="button" data-close>Cancel</button></div>
+        </form>`;
+      d.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => d.close()));
+      d.querySelectorAll('.imp input').forEach((c) => c.addEventListener('change', () => c.closest('.imp').classList.toggle('off', !c.checked)));
+      d.querySelector('#rev').onsubmit = (ev) => {
+        ev.preventDefault();
+        const keep = [...d.querySelectorAll('.imp input:checked')].map((c) => drafts[+c.dataset.n]);
+        if (!keep.length) { d.close(); return; }
+        attempt(async () => {
+          for (const r of keep) await api('/recipes', { method: 'POST', body: { title: r.title, portions: r.portions, minutes: r.minutes, note: r.note, ingredients: r.ingredients, steps: r.steps } });
+          d.close(); (onChange || route)(); toast(keep.length === 1 ? 'Recipe saved' : `${keep.length} recipes saved`);
+        });
+      };
+    };
   });
 }
 

@@ -127,6 +127,12 @@ ol.steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column;
 .rev { display: grid; grid-template-columns: 1fr 84px 84px; gap: 12px; padding: 18px 0; border-bottom: 1px solid var(--line); }
 .rev .full { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .rev.off { opacity: .45; }
+.imp { display: flex; align-items: flex-start; gap: 14px; padding: 16px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.imp input { margin-top: 4px; flex: none; width: 20px; height: 20px; accent-color: var(--accent); }
+.imp .main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.imp .name { font-size: 16px; }
+.imp .sub { font-size: 13.5px; color: var(--muted); }
+.imp.off { opacity: .5; }
 
 /* dialog */
 dialog { border: 1px solid var(--line-2); background: var(--surface); color: var(--text); border-radius: 18px; padding: 0; width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }
