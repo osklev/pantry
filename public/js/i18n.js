@@ -25,7 +25,7 @@ const D = {
   // shell and tabs
   'Loading…': 'Laddar…', Stock: 'Lager', Cook: 'Recept', Plan: 'Plan', Shop: 'Handla', More: 'Mer', Main: 'Huvudmeny',
   // places and units
-  Fridge: 'Kyl', Freezer: 'Frys', Pantry: 'Skafferi', Spices: 'Kryddor', All: 'Alla', Where: 'Var', 'Decide for me': 'Bestäm åt mig', pcs: 'st',
+  Fridge: 'Kyl', Freezer: 'Frys', pieces: 'st', Pantry: 'Skafferi', Spices: 'Kryddor', All: 'Alla', Where: 'Var', 'Decide for me': 'Bestäm åt mig', pcs: 'st',
   // stock
   '+ Add': '+ Lägg till', 'Search stock': 'Sök i lager', 'Nothing in stock yet.': 'Inget i lagret än.',
   'The quickest start: photograph a grocery receipt or a shelf.': 'Snabbaste starten: fota ett kvitto eller en hylla.',
@@ -101,7 +101,7 @@ const D = {
   Delete: 'Ta bort', 'Recipe saved': 'Receptet sparat', 'Recipe deleted': 'Receptet borttaget',
   // messages from the server
   'Not found.': 'Hittades inte.', 'Item not found.': 'Varan hittades inte.', 'Give the item a name.': 'Ge varan ett namn.',
-  'Recipe not found.': 'Receptet hittades inte.', 'Recipe suggestions': 'Receptförslag', 'A recipe can’t use itself, directly or through another recipe.': 'Ett recept kan inte använda sig självt, direkt eller via ett annat recept.', 'Start a line with @ to use another of your recipes, for example @Pulled pork. It shows as a link, and its ingredients go on the shopping list without amounts.': 'Börja en rad med @ för att använda ett annat av dina recept, till exempel @Pulled pork. Det visas som en länk och dess ingredienser hamnar på inköpslistan utan mängd.', 'A recipe needs a title and at least one ingredient.': 'Ett recept behöver en titel och minst en ingrediens.',
+  'Recipe not found.': 'Receptet hittades inte.', 'Several items: write the amount in each line, like 2 eggs.': 'Flera varor: skriv mängden på varje rad, till exempel 2 ägg.', 'Recipe suggestions': 'Receptförslag', 'A recipe can’t use itself, directly or through another recipe.': 'Ett recept kan inte använda sig självt, direkt eller via ett annat recept.', 'Start a line with @ to use another of your recipes, for example @Pulled pork. It shows as a link, and its ingredients go on the shopping list without amounts.': 'Börja en rad med @ för att använda ett annat av dina recept, till exempel @Pulled pork. Det visas som en länk och dess ingredienser hamnar på inköpslistan utan mängd.', 'A recipe needs a title and at least one ingredient.': 'Ett recept behöver en titel och minst en ingrediens.',
   'Pick a recipe.': 'Välj ett recept.', 'That planned dinner is gone.': 'Den planerade middagen finns inte längre.',
   'Plan entry not found.': 'Middagen hittades inte i planen.', 'Missing request header.': 'Saknar förfrågningshuvud.',
   'AI is not set up on the server yet: the ANTHROPIC_API_KEY secret is missing.': 'AI är inte inställt på servern än: hemligheten ANTHROPIC_API_KEY saknas.',

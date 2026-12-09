@@ -257,6 +257,9 @@ function addSheet() {
     <form id="quick" class="stack">
       <label class="field">Type it (one per line, or separated by commas)
         <textarea name="text" placeholder="2 eggs&#10;500 g flour&#10;cumin, paprika, oregano" autofocus></textarea></label>
+      <div class="row"><label class="field grow">Amount<input type="number" name="qty" step="any" min="0" inputmode="decimal" placeholder="not tracked"></label>
+        <label class="field grow">Unit<select name="unit">${UNITS.map((u) => `<option value="${u}">${u || 'pieces'}</option>`).join('')}</select></label></div>
+      <p class="muted" id="qhint" hidden>Several items: write the amount in each line, like 2 eggs.</p>
       <div class="row"><label class="field grow">Where<select name="location"><option value="">Decide for me</option>${Object.entries(LOC).map(([k, l]) => `<option value="${k}" ${k === state.stockFilter ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label class="field grow">Use by (optional)<input type="date" name="expires"></label></div>
       <button class="btn primary" type="submit">Add</button>
@@ -275,11 +278,20 @@ function addSheet() {
       ${ai ? '<p class="muted">You review everything before it is saved. Quantities that can’t be read stay blank.</p>' : state.settings.demo ? '<p class="muted">Photo reading is switched off in this demo. Typing and CSV import work.</p>' : '<p class="err">Photo reading needs the AI key on the server (see README).</p>'}
     </div>
     <button class="btn" data-close>Close</button>`, (d) => {
+    const quick = d.querySelector('#quick');
+    const several = () => {
+      const many = splitLines(quick.text.value).map(parseLine).filter(Boolean).length > 1;
+      quick.qty.disabled = quick.unit.disabled = many;
+      d.querySelector('#qhint').hidden = !many;
+    };
+    quick.text.addEventListener('input', several);
     d.querySelector('#quick').onsubmit = (e) => {
       e.preventDefault();
       const f = e.target;
       const lines = splitLines(f.text.value).map(parseLine).filter(Boolean);
       if (!lines.length) return;
+      // one item typed without an amount of its own: the Amount and Unit fields fill it in
+      if (lines.length === 1 && lines[0].qty == null && f.qty.value !== '' && +f.qty.value > 0) { lines[0].qty = +f.qty.value; lines[0].unit = f.unit.value; }
       attempt(async () => {
         await api('/items/bulk', { method: 'POST', body: { items: lines.map((l) => ({ ...l, location: f.location.value, expires: f.expires.value || null })) } });
         d.close(); viewStock(); toast(`${lines.length} added`);
