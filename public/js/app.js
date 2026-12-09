@@ -406,7 +406,7 @@ async function viewCook() {
     body = `${section('Ready to cook', mine.filter((r) => !r.missing.length))}
       ${section('Nearly there', mine.filter((r) => r.missing.length && r.missing.length <= 2), 'One or two things to pick up.')}
       ${section('Needs a shop', mine.filter((r) => r.missing.length > 2).slice(0, 6))}
-      ${!mine.length ? '<div class="empty">No recipes yet. Add some under More.</div>' : ''}`;
+      ${!mine.length ? '<div class="empty">No recipes yet. Add one with the buttons above.</div>' : ''}`;
   }
 
   shell('cook', `
@@ -424,8 +424,14 @@ async function viewCook() {
       ${withA ? `<div class="row between"><span class="tag accent">Cooking with: ${esc(state.anchors.join(', '))}</span><button class="btn small" type="button" id="clear">Clear</button></div>` : ''}
     </form>
     ${ideas.length ? `<div class="stack"><p class="label">New ideas from Claude</p>${ideas.map((r) => recipeCard(r, '<span class="tag accent">new</span>')).join('')}</div>` : ''}
+    <div class="head"><p class="label">Your recipes</p><div class="row"><button class="btn small" id="impr">Import</button><button class="btn small" id="newr">+ New</button></div></div>
     ${body}`);
   applyFit($app);
+  document.getElementById('newr').onclick = () => recipeEditor(null, viewCook);
+  document.getElementById('impr').onclick = async () => {
+    const all = await attempt(() => api('/recipes'));
+    if (all) recipeImport(all.map((r) => r.title), viewCook);
+  };
 
   const setPortions = (n) => attempt(async () => { state.settings = await api('/settings', { method: 'PUT', body: { portions: n } }); viewCook(); });
   document.getElementById('pm').onclick = () => setPortions(Math.max(1, state.settings.portions - 1));

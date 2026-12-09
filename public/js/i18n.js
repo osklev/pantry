@@ -58,7 +58,7 @@ const D = {
   'New ideas from Claude': 'Nya idéer från Claude', new: 'ny', 'From your recipes': 'Från dina recept',
   'Anything else you need goes on the shopping list.': 'Allt annat du behöver hamnar på inköpslistan.',
   'Ready to cook': 'Redo att laga', 'Nearly there': 'Nästan klart', 'One or two things to pick up.': 'En eller två saker att hämta.',
-  'Needs a shop': 'Kräver inköp', 'No recipes yet. Add some under More.': 'Inga recept än. Lägg till några under Mer.',
+  'Needs a shop': 'Kräver inköp', 'No recipes yet. Add one with the buttons above.': 'Inga recept än. Lägg till ett med knapparna ovan.', 'Your recipes': 'Dina recept',
   'all in stock': 'allt finns', 'use soon': 'använd snart',
   'Replace this dinner': 'Byt ut den här middagen', 'Add to this week': 'Lägg till i veckan', 'Cooked it': 'Lagat',
   'Save recipe': 'Spara recept', 'Not this one': 'Inte den här', 'Saved to your recipes': 'Sparat bland dina recept',
