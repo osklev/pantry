@@ -16,6 +16,7 @@ final class Api
         $path = '/' . trim($path, '/');
 
         $routes = [
+            ['POST', '#^/demo/reset$#', fn() => Demo::enabled() ? Demo::reset() : throw new HttpError(404, 'Not found.')],
             ['GET', '#^/settings$#', fn() => self::settings()],
             ['PUT', '#^/settings$#', fn() => self::saveSettings($body)],
 
@@ -66,6 +67,7 @@ final class Api
             'portions' => (int) Db::meta('portions', '3'),
             'meals' => (int) Db::meta('meals', '5'),
             'ai' => Ai::configured(),
+            'demo' => Demo::enabled(),
         ];
     }
 

@@ -9,10 +9,12 @@ import { parseRecipes } from '../public/js/recipeparse.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dir = mkdtempSync(join(tmpdir(), 'pantry-test-'));
-const APP = 18081, AI = 18082;
+const APP = 18081, AI = 18082, DEMO = 18083;
 writeFileSync(join(dir, 'config.php'), `<?php return ['anthropic_key' => 'test-key', 'anthropic_url' => 'http://127.0.0.1:${AI}/v1/messages', 'ai_calls_per_day' => 8];`);
 
+writeFileSync(join(dir, 'demo-config.php'), `<?php return ['demo' => true];`);
 const procs = [
+  spawn('php', ['-S', `127.0.0.1:${DEMO}`, '-t', join(root, 'public'), join(root, 'tests/router.php')], { env: { ...process.env, PANTRY_DATA_DIR: join(dir, 'demo-data'), PANTRY_CONFIG: join(dir, 'demo-config.php') }, stdio: 'ignore' }),
   spawn('php', ['-S', `127.0.0.1:${APP}`, '-t', join(root, 'public'), join(root, 'tests/router.php')], { env: { ...process.env, PANTRY_DATA_DIR: join(dir, 'data'), PANTRY_CONFIG: join(dir, 'config.php') }, stdio: 'ignore' }),
   spawn('php', ['-S', `127.0.0.1:${AI}`, join(root, 'tests/fake-ai.php')], { stdio: 'ignore' }),
 ];
@@ -245,6 +247,34 @@ try {
     const en = parseRecipes('Title: Eggs\nServings: 2\nIngredients:\n- 4 eggs\nMethod:\nBoil\n\nTitle: Toast\nIngredients:\n2 slices bread');
     assert.deepEqual(en.map((r) => r.title), ['Eggs', 'Toast']);
     assert.deepEqual(parseRecipes('just some text'), []);
+  });
+
+  await test('demo mode: each visitor gets a private English sample household, with reset', async () => {
+    const call = async (cookie, path, method = 'GET', body) => {
+      const res = await fetch(`http://127.0.0.1:${DEMO}/api${path}`, { method, body: body ? JSON.stringify(body) : undefined, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'pantry', ...(cookie ? { Cookie: cookie } : {}) } });
+      const set = res.headers.get('set-cookie');
+      return { status: res.status, data: await res.json(), cookie: set ? set.split(';')[0] : null };
+    };
+    const a = await call(null, '/settings');
+    assert.ok(a.cookie?.startsWith('pantry_demo='));
+    assert.equal(a.data.demo, true);
+    assert.equal(a.data.lang, 'en');
+    assert.equal(a.data.ai, false);
+    const b = await call(null, '/settings');
+    assert.notEqual(a.cookie, b.cookie);
+    const stock = (await call(a.cookie, '/items')).data;
+    assert.ok(stock.length > 40);
+    assert.equal((await call(a.cookie, '/plan')).data.meals.length, 3);
+    const shop = (await call(a.cookie, '/shopping')).data;
+    assert.equal(shop.manual.length, 2);
+    assert.equal(shop.plan[0].name, 'zucchini');
+    await call(a.cookie, '/items', 'POST', { name: 'dragon fruit', location: 'fridge', qty: 2 });
+    assert.equal((await call(a.cookie, '/items')).data.length, stock.length + 1);
+    assert.equal((await call(b.cookie, '/items')).data.length, stock.length);
+    assert.equal((await call(a.cookie, '/demo/reset', 'POST')).status, 200);
+    assert.equal((await call(a.cookie, '/items')).data.length, stock.length);
+    assert.notEqual((await call(a.cookie, '/ai/recipes', 'POST', { count: 1 })).status, 200);
+    assert.equal((await api('/demo/reset', 'POST')).status, 404);
   });
 
   console.log(`\n${passed} checks passed`);

@@ -164,3 +164,6 @@ h2 { line-height: 1.2; }
 .day > .row { grid-area: act; gap: 8px; }
 .day .d b { font-size: 12px; letter-spacing: .08em; }
 .tag, .btn { white-space: nowrap; }
+
+.demo-note { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 16px; border-radius: var(--radius); background: var(--accent-soft); color: var(--accent-text); font-size: 14px; line-height: 1.45; }
+.demo-note .btn { flex: none; background: var(--surface); }

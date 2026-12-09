@@ -10,7 +10,7 @@ final class Db
         if (self::$pdo) {
             return self::$pdo;
         }
-        $pdo = new PDO('sqlite:' . DATA_DIR . '/pantry.db', null, null, [
+        $pdo = new PDO('sqlite:' . Demo::file(), null, null, [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         ]);
@@ -18,6 +18,12 @@ final class Db
         self::$pdo = $pdo;
         self::migrate($pdo);
         return $pdo;
+    }
+
+    /** Demo only: let go of the connection so the file can be deleted and recreated. */
+    public static function close(): void
+    {
+        self::$pdo = null;
     }
 
     public static function all(string $sql, array $args = []): array

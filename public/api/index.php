@@ -1,7 +1,8 @@
 <?php
 declare(strict_types=1);
 
-require dirname(__DIR__, 2) . '/src/bootstrap.php';
+// In the repo, src/ sits next to public/. In the demo bundle, src/ sits next to api/.
+require (is_file(__DIR__ . '/../src/bootstrap.php') ? dirname(__DIR__) : dirname(__DIR__, 2)) . '/src/bootstrap.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -18,6 +19,7 @@ try {
     if ($method !== 'GET' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'pantry') {
         throw new HttpError(403, 'Missing request header.');
     }
+    if (Demo::enabled()) Demo::attach($method);
     $raw = file_get_contents('php://input') ?: '';
     $body = $raw !== '' ? json_decode($raw, true, 64, JSON_THROW_ON_ERROR) : [];
     echo json_encode(Api::handle($method, $path, $_GET, is_array($body) ? $body : []), JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);

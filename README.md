@@ -28,6 +28,15 @@ engines (`noindex`) and Claude requests are capped per day, but treat the addres
 - Amounts are estimates. When the shelf and the app disagree, fix the item (tap it in Stock).
 - Starter recipes (including massaman curry and boeuf bourguignon) have rough amounts: edit them to how you cook.
 
+## Public demo
+
+`scripts/build-demo.sh <folder>` builds a demo that visitors can try without a login, for example into
+`portfolio/site/pantry-app/` (published at `oskarlevinson.co/pantry-app/` by the portfolio's own deploy). It is the same
+app with `'demo' => true` in its `config.php`: every visitor gets a private, English sample household (a cookie picks
+the copy; copies are deleted after a day without use; at most 400 copies, 15 new ones per address per hour, 1.5 MB each).
+There is never an Anthropic key in the demo, so photo reading and Claude ideas are off. "Reset demo" starts over.
+The sample data is in `src/Demo.php`. After changing the app, rebuild the demo and push the portfolio again.
+
 ## Develop
 
 ```sh

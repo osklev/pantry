@@ -137,10 +137,23 @@ const ICONS = {
 };
 const TABS = [['stock', 'Stock'], ['cook', 'Cook'], ['plan', 'Plan'], ['shop', 'Shop'], ['more', 'More']];
 
+/** Public demo only: says what this is and lets a visitor start over. */
+const demoNote = () => (state.settings.demo
+  ? `<div class="demo-note"><span>This is a demo with sample data. Your changes stay private to you and are cleared after a day.</span><button class="btn small" id="demoreset">Reset demo</button></div>`
+  : '');
+
 function shell(active, content) {
   $app.innerHTML = `<div class="shell"><nav class="nav" aria-label="Main">${TABS.map(([id, label]) =>
     `<a href="#/${id}" ${id === active ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[id]}</svg>${label}</a>`).join('')}</nav>
-    <main>${content}</main></div>`;
+    <main>${demoNote()}${content}</main></div>`;
+  document.getElementById('demoreset')?.addEventListener('click', () => attempt(async () => {
+    await api('/demo/reset', { method: 'POST' });
+    state.settings = await api('/settings');
+    setLang(state.settings.lang);
+    state.ideas = []; state.anchors = []; state.wish = '';
+    route();
+    toast('Demo reset');
+  }));
 }
 
 function route() {
@@ -244,7 +257,7 @@ function addSheet() {
         <div class="stack"><label class="btn block">Choose a CSV file<input type="file" accept=".csv,text/csv,text/plain" hidden id="csvfile"></label>
         <textarea id="csvtext" placeholder="Or paste CSV here"></textarea>
         <button class="btn" id="csvgo">Review CSV</button></div></details>
-      ${ai ? '<p class="muted">You review everything before it is saved. Quantities that can’t be read stay blank.</p>' : '<p class="err">Photo reading needs the AI key on the server (see README).</p>'}
+      ${ai ? '<p class="muted">You review everything before it is saved. Quantities that can’t be read stay blank.</p>' : state.settings.demo ? '<p class="muted">Photo reading is switched off in this demo. Typing and CSV import work.</p>' : '<p class="err">Photo reading needs the AI key on the server (see README).</p>'}
     </div>
     <button class="btn" data-close>Close</button>`, (d) => {
     d.querySelector('#quick').onsubmit = (e) => {
@@ -397,7 +410,7 @@ async function viewCook() {
         <input type="text" name="wish" maxlength="300" placeholder="quick, no oven, something the baby can share" value="${esc(state.wish)}"></label>
       <div class="row wrap"><button class="btn primary grow" type="submit" ${state.settings.ai ? '' : 'disabled'}>Ask Claude</button>
         <button class="btn grow" type="button" id="search">Search my recipes</button></div>
-      ${state.settings.ai ? '' : '<p class="err">Claude needs the API key on the server (see README).</p>'}
+      ${state.settings.ai ? '' : state.settings.demo ? '<p class="muted">Claude suggestions are switched off in this demo. The saved recipes, the plan and the shopping list all work.</p>' : '<p class="err">Claude needs the API key on the server (see README).</p>'}
       ${withA ? `<div class="row between"><span class="tag accent">Cooking with: ${esc(state.anchors.join(', '))}</span><button class="btn small" type="button" id="clear">Clear</button></div>` : ''}
     </form>
     ${ideas.length ? `<div class="stack"><p class="label">New ideas from Claude</p>${ideas.map((r) => recipeCard(r, '<span class="tag accent">new</span>')).join('')}</div>` : ''}
@@ -513,7 +526,7 @@ async function viewPlan() {
     <div class="head"><div><h1>Plan</h1><p class="lede">${p.slots} dinners this week, cook them in any order</p></div></div>
     ${empty ? `<div class="row wrap"><button class="btn primary grow" id="gen">Plan from my recipes</button>
       <button class="btn grow" id="genai" ${state.settings.ai ? '' : 'disabled'}>Plan with Claude</button></div>` : ''}
-    ${todo ? `<a class="banner card raised" href="#/shop"><span><b>${todo} dinner${todo > 1 ? 's' : ''} need shopping</b><br><span class="muted">See the shopping list</span></span><span>›</span></a>` : ''}
+    ${todo ? `<a class="banner card raised" href="#/shop"><span><b>${todo} dinner${todo > 1 ? 's need' : ' needs'} shopping</b><br><span class="muted">See the shopping list</span></span><span>›</span></a>` : ''}
     <div class="list">${slots.map((m, n) => {
       if (!m) return `<div class="day"><div class="d"><b>Dinner ${n + 1}</b></div><span class="muted">Nothing yet</span><button class="btn small" data-choose>Choose</button></div>`;
       return `<div class="day ${m.cooked ? 'cooked' : ''}"><div class="d"><b>Dinner ${n + 1}</b></div>
@@ -647,7 +660,7 @@ async function viewMore() {
       <div class="list">${recipes.map((r) => `<button class="item" data-r="${r.id}"><div class="main"><div class="name">${esc(r.title)}</div><div class="sub">${r.source === 'starter' ? 'starter' : r.source === 'ai' ? 'from Claude' : 'yours'}${r.minutes ? ' · ' + r.minutes + ' min' : ''}</div></div><span>›</span></button>`).join('')}</div></div>
     <div class="stack">
       <button class="btn" id="backup">Download a backup</button>
-      <p class="muted">${st.ai ? 'AI is set up.' : 'AI is not set up yet: photos and idea suggestions are off.'}</p>
+      <p class="muted">${st.ai ? 'AI is set up.' : st.demo ? 'AI features (photo reading, Claude ideas) are switched off in this demo.' : 'AI is not set up yet: photos and idea suggestions are off.'}</p>
     </div>`);
   document.getElementById('set').onsubmit = (e) => {
     e.preventDefault();

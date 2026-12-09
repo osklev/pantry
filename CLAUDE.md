@@ -22,5 +22,6 @@ He chose no login. Keep the API capped (`ai_calls_per_day`) and the site noindex
   Claude is told to answer in the household language. Metric only (g, kg, ml, dl, l, msk/tsk = tbsp/tsp, °C).
 - Spices and anything without a tracked amount are have / don't-have. Units: g, kg, ml, dl, l, tbsp, tsp, pieces;
   anything else (cloves, bunch) counts as "present is enough".
+- Public demo (9 Dec 2026): `scripts/build-demo.sh` + `src/Demo.php`, published inside the portfolio repo at site/pantry-app/ (the portfolio deploy empties its web root, so the demo ships with it). Private copy per visitor, no AI key, noindex. Rebuild it after app changes.
 - Never commit config.php or data/.
 - `npm test` starts the real app on a throwaway database with a fake AI service (tests/fake-ai.php).
