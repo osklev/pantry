@@ -14,8 +14,7 @@ try {
     if ($problem = setup_problem()) {
         throw new HttpError(500, 'Server setup: ' . $problem);
     }
-    Auth::start();
-    // Cross-site requests can't set custom headers; with SameSite=Strict cookies this blocks CSRF.
+    // A custom header keeps simple cross-site form posts out.
     if ($method !== 'GET' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'pantry') {
         throw new HttpError(403, 'Missing request header.');
     }

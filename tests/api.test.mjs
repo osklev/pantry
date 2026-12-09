@@ -1,5 +1,5 @@
 // End-to-end checks: starts the real PHP app on a throwaway database, with a fake AI service.
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -8,9 +8,8 @@ import assert from 'node:assert/strict';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dir = mkdtempSync(join(tmpdir(), 'pantry-test-'));
-const hash = execFileSync('php', ['-r', 'echo password_hash("secret", PASSWORD_DEFAULT);']).toString();
 const APP = 18081, AI = 18082;
-writeFileSync(join(dir, 'config.php'), `<?php return ['password_hash' => '${hash}', 'anthropic_key' => 'test-key', 'anthropic_url' => 'http://127.0.0.1:${AI}/v1/messages', 'ai_calls_per_day' => 5];`);
+writeFileSync(join(dir, 'config.php'), `<?php return ['anthropic_key' => 'test-key', 'anthropic_url' => 'http://127.0.0.1:${AI}/v1/messages', 'ai_calls_per_day' => 8];`);
 
 const procs = [
   spawn('php', ['-S', `127.0.0.1:${APP}`, '-t', join(root, 'public'), join(root, 'tests/router.php')], { env: { ...process.env, PANTRY_DATA_DIR: join(dir, 'data'), PANTRY_CONFIG: join(dir, 'config.php') }, stdio: 'ignore' }),
@@ -20,14 +19,11 @@ const stop = () => { procs.forEach((p) => p.kill()); rmSync(dir, { recursive: tr
 process.on('exit', stop);
 await new Promise((r) => setTimeout(r, 1000));
 
-let cookie = '';
 async function api(path, method = 'GET', body) {
   const res = await fetch(`http://127.0.0.1:${APP}/api${path}`, {
     method, body: body ? JSON.stringify(body) : undefined,
-    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'pantry', cookie },
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'pantry' },
   });
-  const set = res.headers.get('set-cookie');
-  if (set) cookie = set.split(';')[0];
   return { status: res.status, data: await res.json() };
 }
 const ok = async (path, method, body) => { const r = await api(path, method, body); assert.equal(r.status, 200, `${method || 'GET'} ${path}: ${JSON.stringify(r.data)}`); return r.data; };
@@ -35,15 +31,8 @@ let passed = 0;
 const test = async (name, fn) => { await fn(); passed++; console.log('ok -', name); };
 
 try {
-  await test('login is required, wrong password refused, right one works', async () => {
-    assert.equal((await api('/items')).status, 401);
-    assert.equal((await api('/login', 'POST', { password: 'nope' })).status, 401);
-    await ok('/login', 'POST', { password: 'secret' });
-    assert.equal((await ok('/me')).loggedIn, true);
-  });
-
   await test('requests without the custom header are refused', async () => {
-    const res = await fetch(`http://127.0.0.1:${APP}/api/items`, { method: 'POST', body: '{}', headers: { cookie } });
+    const res = await fetch(`http://127.0.0.1:${APP}/api/items`, { method: 'POST', body: '{}' });
     assert.equal(res.status, 403);
   });
 
@@ -95,34 +84,66 @@ try {
     assert.ok(r.expiring.some((e) => e.name === 'parsley'));
   });
 
-  await test('plan week uses distinct recipes, then the shopping list shows only gaps', async () => {
+  await test('the week is 5 dinners, all different, and the shopping list shows only gaps', async () => {
     await ok('/settings', 'PUT', { portions: 2 });
+    assert.equal((await ok('/settings')).meals, 5);
     const g = await ok('/plan/generate', 'POST', {});
-    assert.equal(g.planned, 7);
+    assert.equal(g.planned, 5);
     const plan = await ok('/plan');
-    assert.equal(plan.days.length, 7);
-    assert.equal(new Set(plan.days.map((d) => d.recipe.id)).size, 7);
+    assert.equal(plan.slots, 5);
+    assert.equal(plan.meals.length, 5);
+    assert.equal(new Set(plan.meals.map((d) => d.recipe.id)).size, 5);
     const shop = await ok('/shopping');
     assert.ok(shop.plan.length > 0);
-    assert.ok(!shop.plan.some((i) => i.name === 'garlic' && i.qty === null && false));
-    const again = await ok('/plan/generate', 'POST', {});
-    assert.equal(again.planned, 0);
+    assert.ok(!shop.plan.some((i) => i.unit === 'tsp' || i.unit === 'tbsp'), 'spoonfuls are not listed as amounts');
+    assert.equal((await ok('/plan/generate', 'POST', {})).planned, 0);
   });
 
-  await test('cooking deducts stock and removes emptied items', async () => {
-    await ok('/plan/clear', 'POST', {});
+  await test('a full week refuses a sixth dinner but a dinner can be replaced', async () => {
     const recipes = await ok('/recipes');
-    const aglio = recipes.find((r) => r.title === 'Spaghetti aglio e olio');
-    await ok('/plan', 'POST', { date: new Date().toISOString().slice(0, 10), recipe_id: aglio.id, portions: 2 });
     const plan = await ok('/plan');
-    const entry = plan.days.find((d) => d.recipe.id === aglio.id);
+    const inPlan = new Set(plan.meals.map((m) => m.recipe.id));
+    const other = recipes.find((r) => !inPlan.has(r.id));
+    assert.equal((await api('/plan', 'POST', { recipe_id: other.id })).status, 409);
+    const victim = plan.meals[2];
+    await ok('/plan', 'POST', { replace_id: victim.id, recipe_id: other.id });
+    const after = await ok('/plan');
+    assert.equal(after.meals.length, 5);
+    assert.equal(after.meals.find((m) => m.id === victim.id).recipe.id, other.id);
+    assert.ok(!after.meals.some((m) => m.recipe.id === victim.recipe.id));
+  });
+
+  await test('cooking deducts stock once and removes emptied items', async () => {
+    await ok('/plan/clear', 'POST', {});
+    assert.equal((await ok('/plan')).meals.length, 0);
+    const aglio = (await ok('/recipes')).find((r) => r.title === 'Spaghetti aglio e olio');
+    await ok('/plan', 'POST', { recipe_id: aglio.id, portions: 2 });
+    const entry = (await ok('/plan')).meals[0];
     const res = await ok(`/plan/${entry.id}/cooked`, 'POST');
     assert.ok(res.changes.some((c) => c.name === 'spaghetti' && c.used === 200));
-    const sp = (await ok('/items')).find((i) => i.name.toLowerCase() === 'spaghetti');
-    assert.equal(sp.qty, 300);
+    const sp = () => ok('/items').then((l) => l.find((i) => i.name.toLowerCase() === 'spaghetti'));
+    assert.equal((await sp()).qty, 300);
     assert.equal((await ok(`/plan/${entry.id}/cooked`, 'POST')).already, true);
-    assert.equal((await ok(`/plan/${entry.id}/cooked`, 'POST')).changes.length, 0);
-    assert.equal((await ok('/items')).find((i) => i.name.toLowerCase() === 'spaghetti').qty, 300, 'cooking twice must not deduct twice');
+    assert.equal((await sp()).qty, 300, 'cooking twice must not deduct twice');
+    assert.equal((await ok('/plan')).meals[0].cooked, true);
+  });
+
+  await test('cooking a planned recipe from the recipe page also ticks it off the plan', async () => {
+    const recipes = await ok('/recipes');
+    const r = recipes.find((x) => x.title === 'Veggie omelette');
+    await ok('/plan', 'POST', { recipe_id: r.id, portions: 2 });
+    await ok(`/recipes/${r.id}/cooked`, 'POST', { portions: 2 });
+    assert.equal((await ok('/plan')).meals.find((m) => m.recipe.id === r.id).cooked, true);
+  });
+
+  await test('cooking with a few chosen ingredients: only recipes that use them', async () => {
+    const beef = await ok('/suggest?anchors=ground%20beef');
+    assert.deepEqual(beef.results.map((x) => x.recipe.title).sort(), ['Chili con carne', 'Spaghetti bolognese']);
+    assert.ok(beef.results[0].missing.length > 0, 'the rest is for the shopping list, not required in stock');
+    const broad = await ok('/suggest?anchors=beef');
+    assert.ok(broad.results.some((x) => x.recipe.title === 'Boeuf bourguignon'));
+    assert.equal((await ok('/suggest?anchors=unicorn')).results.length, 0);
+    assert.equal((await ok('/suggest?anchors=beef,mushroom')).results.map((x) => x.recipe.title).join(), 'Boeuf bourguignon');
   });
 
   await test('own recipe can be added and is matched', async () => {
@@ -161,9 +182,18 @@ try {
     assert.ok((await ok('/recipes')).some((x) => x.id === id));
   });
 
+  await test('AI recipes built around chosen ingredients must really use them', async () => {
+    const r = await ok('/ai/recipes', 'POST', { count: 2, anchors: ['ground beef'], exclude: ['Chili con carne'] });
+    assert.equal(r.results.length, 2);
+    assert.ok(r.results.every((x) => x.recipe.ingredients.some((i) => i.name === 'ground beef')));
+    assert.ok(r.results.every((x) => x.missing.some((m) => m.name === 'ground beef') || x.have > 0));
+    const bad = await api('/ai/recipes', 'POST', { count: 2, anchors: ['unicorn'] });
+    assert.equal(bad.status, 502, 'recipes that ignore the requested ingredient are dropped');
+  });
+
   await test('the daily AI limit is enforced', async () => {
     let last;
-    for (let i = 0; i < 6; i++) last = await api('/ai/recipes', 'POST', { count: 1 });
+    for (let i = 0; i < 9; i++) last = await api('/ai/recipes', 'POST', { count: 1 });
     assert.equal(last.status, 429);
   });
 

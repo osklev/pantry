@@ -1,7 +1,7 @@
 # Pantry
 
-Oskar's household stock, recipe and weekly dinner app, at pantry.oskarlevinson.co. Used by Oskar and his partner
-(one shared password). Read README.md for how it works and deploys.
+Oskar's household stock, recipe and weekly dinner app, at pantry.oskarlevinson.co. Used by Oskar and his partner.
+He chose no login. Keep the API capped (`ai_calls_per_day`) and the site noindex. Read README.md for how it works and deploys.
 
 - Same stack and look as the finance app: PHP 8.1+ with SQLite on netcup shared hosting (no long-running server),
   vanilla JS, no build step, no dependencies. Dark first, Bricolage Grotesque headlines, Geist body, Geist Mono labels,

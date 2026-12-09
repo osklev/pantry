@@ -51,6 +51,14 @@ final class Seed
             self::r('Shakshuka', 30, 2, [
                 [4, 'pcs', 'egg'], [400, 'g', 'canned tomato'], [1, 'pcs', 'onion'], [1, 'pcs', 'bell pepper'], [2, 'clove', 'garlic'], [1, 'tsp', 'cumin'], [1, 'tsp', 'paprika'], [2, 'tbsp', 'olive oil'],
             ], ['Soften onion, pepper and garlic with the spices.', 'Add tomatoes, simmer 10 minutes.', 'Make wells, crack in the eggs, cover until set.'], 'Cook the eggs fully for the baby.'),
+            self::r('Spaghetti bolognese', 45, 4, [
+                [500, 'g', 'minced beef'], [300, 'g', 'spaghetti'], [400, 'g', 'canned tomato'], [1, 'pcs', 'onion'], [1, 'pcs', 'carrot'],
+                [2, 'clove', 'garlic'], [2, 'tbsp', 'tomato paste'], [2, 'tbsp', 'olive oil'], [1, 'tsp', 'oregano'], [50, 'g', 'parmesan'],
+            ], ['Soften onion, carrot and garlic in oil.', 'Brown the mince, stir in tomato paste.', 'Add tomatoes and oregano, simmer 25 minutes. Serve over spaghetti.'], 'Set a baby portion aside before adding salt.'),
+            self::r('Chili con carne', 50, 4, [
+                [500, 'g', 'minced beef'], [400, 'g', 'canned tomato'], [400, 'g', 'kidney beans'], [1, 'pcs', 'onion'], [1, 'pcs', 'bell pepper'],
+                [2, 'clove', 'garlic'], [2, 'tsp', 'cumin'], [1, 'tsp', 'paprika'], [200, 'g', 'rice'],
+            ], ['Brown the mince with onion, pepper and garlic.', 'Add spices, tomatoes and beans, simmer 30 minutes.', 'Serve with rice.'], 'Keep it mild for the baby: add chili only to the adults\' portions.'),
             self::r('Creamy mushroom pasta', 25, 2, [
                 [200, 'g', 'pasta'], [300, 'g', 'mushroom'], [200, 'ml', 'cream'], [2, 'clove', 'garlic'], [1, 'tbsp', 'butter'], [50, 'g', 'parmesan'],
             ], ['Brown the mushrooms in butter with the garlic.', 'Add cream, reduce slightly.', 'Toss with pasta and parmesan.']),

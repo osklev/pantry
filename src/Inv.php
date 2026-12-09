@@ -84,6 +84,33 @@ final class Inv
         return 'pantry';
     }
 
+    /** Loose match for "I want to cook with X": same name, or X's main word inside a longer name (beef, beef chuck). */
+    public static function matchesAnchor(string $ingredient, string $anchor): bool
+    {
+        $a = self::key($anchor);
+        $i = self::key($ingredient);
+        if ($a === '' || $i === '') return false;
+        if ($a === $i) return true;
+        $at = explode(' ', $a);
+        $it = explode(' ', $i);
+        $head = end($at);
+        if (!in_array($head, $it, true)) return false;
+        return !array_diff($at, $it) || !array_diff($it, $at);
+    }
+
+    /** Does the ingredient list contain every wanted ingredient? */
+    public static function usesAnchors(array $ingredients, array $anchors): bool
+    {
+        foreach ($anchors as $a) {
+            $hit = false;
+            foreach ($ingredients as $ing) {
+                if (self::matchesAnchor((string) $ing['name'], $a)) { $hit = true; break; }
+            }
+            if (!$hit) return false;
+        }
+        return true;
+    }
+
     // ---------- stock as a map ----------
 
     /** key => [name, dims => [m|v|c => base amount], unknown => bool, expires => ?date, ids => []] */

@@ -25,10 +25,14 @@ if (str_contains($system, 'stock list')) {
 } else {
     $n = 1;
     if (preg_match('/Recipes wanted: (\d+)/', $text, $m)) $n = (int) $m[1];
+    $anchor = preg_match('/Cook with \(required in every recipe\): (.+)/', $text, $m) ? trim(explode(',', $m[1])[0]) : null;
     $recipes = [];
     for ($i = 1; $i <= $n; $i++) {
-        $recipes[] = ['title' => "AI dinner $i", 'minutes' => 25, 'portions' => 2,
-            'ingredients' => [['name' => 'spaghetti', 'qty' => 200, 'unit' => 'g'], ['name' => "special thing $i", 'qty' => 1, 'unit' => 'pcs'], ['name' => 'salt', 'qty' => null, 'unit' => '']],
+        $ing = [['name' => 'spaghetti', 'qty' => 200, 'unit' => 'g'], ['name' => "special thing $i", 'qty' => 1, 'unit' => 'pcs'], ['name' => 'salt', 'qty' => null, 'unit' => '']];
+        // "unicorn" simulates a model that ignores the requested ingredient; everything else honours it.
+        if ($anchor !== null && $anchor !== 'unicorn') array_unshift($ing, ['name' => $anchor, 'qty' => 400, 'unit' => 'g']);
+        $recipes[] = ['title' => "AI dinner $i" . ($anchor ? " with $anchor" : ''), 'minutes' => 25, 'portions' => 2,
+            'ingredients' => $ing,
             'steps' => ['Boil.', 'Eat.'], 'note' => 'Baby portion before salting.'];
     }
     $out = ['recipes' => $recipes];

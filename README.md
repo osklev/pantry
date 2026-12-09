@@ -3,7 +3,8 @@
 A small web app for two adults and a baby: what is in the fridge, freezer, pantry and spice rack, what to cook
 from it, a plan for the week's dinners, and a shopping list of only the gaps.
 
-Live at `pantry.oskarlevinson.co` (password protected, one shared password).
+Live at `pantry.oskarlevinson.co`. **There is no login**: anyone who has the address can use it. It is kept out of search
+engines (`noindex`) and Claude requests are capped per day, but treat the address as private.
 
 ## How it works
 
@@ -13,9 +14,14 @@ Live at `pantry.oskarlevinson.co` (password protected, one shared password).
   paste e-receipt text. Claude reads the photo on the server; you review and edit every line before it is saved.
 - **Cook:** every recipe is scored against the stock (how much of it you have, plus a bonus for using things that
   expire within four days). "Ask Claude" invents new dinners from the stock; they stay suggestions until you save
-  or plan them.
-- **Plan:** fills the empty days of the next week, one recipe per day, simulating the stock after each dinner so
-  the week uses things up instead of needing the same item twice. "Plan with Claude" asks for new dinners first.
+  or plan them. "Not this one" throws a suggestion away and asks for another.
+- **Cook with only a few ingredients:** type e.g. "ground beef" under "Cook with only these". Your saved recipes are
+  filtered to those that use it, and Claude is asked for recipes built around it. The rest of your stock is only
+  optional, and whatever else is needed goes on the shopping list. Recipes from Claude that ignore the ingredient are dropped.
+- **Plan:** 5 dinners a week (change under More), no fixed days: cook them in any order. "Plan from my recipes" fills
+  the empty slots, simulating the stock after each dinner so the week uses things up. "Plan with Claude" asks for
+  new dinners first. Don't like one? The replace button swaps it for another of your recipes or a fresh idea.
+  "Start a new week" clears the plan.
 - **Shop:** adds up what the planned (not yet cooked) dinners need, subtracts the stock, and lists the rest.
   "Got it" puts the item into stock. Add your own lines too.
 - **Cooked it:** takes the used amounts out of the stock, earliest use-by first.
@@ -25,7 +31,7 @@ Live at `pantry.oskarlevinson.co` (password protected, one shared password).
 ## Develop
 
 ```sh
-cp config.example.php config.php   # put a password hash and, optionally, an API key in it
+cp config.example.php config.php   # optionally put an API key in it
 npm run dev                        # http://127.0.0.1:8081
 npm test                           # starts the app on a throwaway database with a fake AI service
 ```
@@ -42,7 +48,7 @@ One-time setup:
 2. **DNS (iwantmyname):** point `pantry` at the same server as the main site.
 3. **GitHub, this repo, Settings, Secrets and variables, Actions:**
    - Secrets: `NETCUP_HOST`, `NETCUP_USER`, `NETCUP_SSH_KEY`, `NETCUP_KNOWN_HOSTS` (same values as the finance repo),
-     `PANTRY_PASSWORD` (the shared login), and `ANTHROPIC_API_KEY` (for photos and AI recipes).
+     and `ANTHROPIC_API_KEY` (for photos and AI recipes).
    - Variables: `PANTRY_APP_DIR` (for example `pantry`), `PANTRY_URL` (`https://pantry.oskarlevinson.co`),
      and `NETCUP_PORT` if it isn't 22.
 4. Run the workflow (Actions, Test and deploy to netcup, Run workflow).

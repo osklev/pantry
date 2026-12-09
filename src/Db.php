@@ -87,9 +87,8 @@ final class Db
                     saved INTEGER NOT NULL DEFAULT 1,     -- 0 = a suggestion not kept yet
                     created_at TEXT NOT NULL DEFAULT (datetime('now'))
                 );
-                CREATE TABLE plan (
+                CREATE TABLE plan (          -- this week's dinners, in the order they were added; no fixed days
                     id INTEGER PRIMARY KEY,
-                    date TEXT NOT NULL UNIQUE,
                     recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
                     portions INTEGER NOT NULL,
                     cooked_at TEXT

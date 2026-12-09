@@ -156,7 +156,7 @@ S;
     }
 
     /** New recipes built around the stock. */
-    public static function recipes(string $wish, int $count, string $household, int $portions, array $stock, array $already): array
+    public static function recipes(string $wish, int $count, string $household, int $portions, array $anchors, array $already): array
     {
         $lines = [];
         $today = date('Y-m-d');
@@ -165,7 +165,7 @@ S;
             $exp = $r['expires'] ? ', expires in ' . max(0, (int) round((strtotime($r['expires']) - strtotime($today)) / 86400)) . ' days' : '';
             $lines[] = "- {$r['name']} ({$r['location']}): $amt$exp";
         }
-        if (!$lines) throw new HttpError(400, 'Add some food to the stock first, so there is something to cook with.');
+        if (!$lines && !$anchors) throw new HttpError(400, 'Add some food to the stock first, or name the ingredients you want to cook with.');
         $system = <<<'S'
 You are a practical home-cooking assistant. Suggest dinner recipes built around what is on hand. Reply with JSON only:
 {"recipes":[{"title":"...","minutes":number,"portions":number,"ingredients":[{"name":"...","qty":number|null,"unit":"g|kg|ml|dl|l|tbsp|tsp|pcs|"}],"steps":["..."],"note":"..."}]}
@@ -176,17 +176,21 @@ Rules:
 - Steps are short and concrete, 4 to 8 of them.
 - note: one short line only when it matters for the household (for example when to set a baby portion aside before salting). Otherwise "".
 - Different recipes must differ in main ingredient or cuisine.
+- If "Cook with" ingredients are given, EVERY recipe must use ALL of them as a main part of the dish. Then the rest of the stock is only an option: use a stock item when it fits naturally, never force it, and freely add ingredients that are not on hand (they go on a shopping list). Do not build the recipe around other stock items instead.
 S;
         $user = "Household: $household\nPortions per dinner: $portions\nRecipes wanted: $count\n"
+            . ($anchors ? "Cook with (required in every recipe): " . implode(', ', $anchors) . "\n" : '')
             . ($wish !== '' ? "Wish: " . mb_substr($wish, 0, 300) . "\n" : '')
             . ($already ? "Do not repeat these: " . implode(', ', $already) . "\n" : '')
-            . "\nOn hand:\n" . implode("\n", $lines);
+            . "\nOn hand" . ($anchors ? ' (optional extras)' : '') . ":\n" . ($lines ? implode("\n", $lines) : '(nothing listed)');
         $d = self::json(self::ask($system, [['type' => 'text', 'text' => $user]], 1500 + 900 * $count));
         $out = [];
         foreach (is_array($d['recipes'] ?? null) ? $d['recipes'] : [] as $r) {
-            if (is_array($r) && ($c = self::cleanRecipe($r))) $out[] = $c;
+            if (!is_array($r) || !($c = self::cleanRecipe($r))) continue;
+            if ($anchors && !Inv::usesAnchors($c['ingredients'], $anchors)) continue; // check, don't trust
+            $out[] = $c;
         }
-        if (!$out) throw new HttpError(502, 'The AI did not return any usable recipes. Try again.');
+        if (!$out) throw new HttpError(502, $anchors ? 'Claude did not come back with recipes that use ' . implode(' and ', $anchors) . '. Try again or rephrase.' : 'The AI did not return any usable recipes. Try again.');
         return $out;
     }
 }

@@ -15,20 +15,7 @@ final class Api
     {
         $path = '/' . trim($path, '/');
 
-        if ($path === '/login' && $method === 'POST') {
-            [$ok, $err] = Auth::login((string) ($body['password'] ?? ''));
-            if (!$ok) throw new HttpError(401, $err);
-            return ['ok' => true];
-        }
-        if ($path === '/me') {
-            return ['loggedIn' => Auth::check()];
-        }
-        if (!Auth::check()) {
-            throw new HttpError(401, 'Please log in.');
-        }
-
         $routes = [
-            ['POST', '#^/logout$#', fn() => (Auth::logout() ?? ['ok' => true])],
             ['GET', '#^/settings$#', fn() => self::settings()],
             ['PUT', '#^/settings$#', fn() => self::saveSettings($body)],
 
@@ -44,13 +31,13 @@ final class Api
             ['DELETE', '#^/recipes/(\d+)$#', fn($m) => ['deleted' => Db::run('DELETE FROM recipes WHERE id = ?', [$m[1]])]],
             ['POST', '#^/recipes/(\d+)/keep$#', fn($m) => self::keep((int) $m[1])],
             ['GET', '#^/recipes/(\d+)/check$#', fn($m) => self::check((int) $m[1], $query)],
-            ['POST', '#^/recipes/(\d+)/cooked$#', fn($m) => self::cookRecipe(self::recipe((int) $m[1]), self::portions($body))],
+            ['POST', '#^/recipes/(\d+)/cooked$#', fn($m) => self::cookRecipe(self::recipe((int) $m[1]), self::portions($body), Db::one('SELECT id FROM plan WHERE recipe_id = ? AND cooked_at IS NULL ORDER BY id', [$m[1]])['id'] ?? null)],
             ['GET', '#^/suggest$#', fn() => self::suggest($query)],
 
             ['GET', '#^/plan$#', fn() => self::plan()],
             ['POST', '#^/plan$#', fn() => self::setPlan($body)],
             ['POST', '#^/plan/generate$#', fn() => self::generatePlan($body)],
-            ['POST', '#^/plan/clear$#', fn() => ['cleared' => Db::run('DELETE FROM plan WHERE cooked_at IS NULL AND date >= ?', [date('Y-m-d')])]],
+            ['POST', '#^/plan/clear$#', fn() => ['cleared' => Db::run('DELETE FROM plan')]],
             ['DELETE', '#^/plan/(\d+)$#', fn($m) => ['deleted' => Db::run('DELETE FROM plan WHERE id = ?', [$m[1]])]],
             ['POST', '#^/plan/(\d+)/cooked$#', fn($m) => self::cooked((int) $m[1])],
 
@@ -61,7 +48,7 @@ final class Api
 
             ['POST', '#^/ai/intake$#', fn() => ['items' => Ai::intake(is_array($body['images'] ?? null) ? array_slice($body['images'], 0, 4) : [], (string) ($body['text'] ?? ''), (string) ($body['mode'] ?? 'receipt'))]],
             ['POST', '#^/ai/recipes$#', fn() => self::aiRecipes($body)],
-            ['GET', '#^/export$#', fn() => ['items' => self::items(), 'recipes' => self::recipes(), 'plan' => Db::all('SELECT * FROM plan ORDER BY date')]],
+            ['GET', '#^/export$#', fn() => ['items' => self::items(), 'recipes' => self::recipes(), 'plan' => Db::all('SELECT * FROM plan ORDER BY id')]],
         ];
         foreach ($routes as [$m, $re, $fn]) {
             if ($m === $method && preg_match($re, $path, $hit)) return $fn($hit);
@@ -76,6 +63,7 @@ final class Api
         return [
             'household' => Db::meta('household', '2 adults and a baby'),
             'portions' => (int) Db::meta('portions', '3'),
+            'meals' => (int) Db::meta('meals', '5'),
             'ai' => Ai::configured(),
         ];
     }
@@ -84,6 +72,7 @@ final class Api
     {
         if (isset($b['household'])) Db::setMeta('household', mb_substr(trim((string) $b['household']), 0, 300));
         if (isset($b['portions'])) Db::setMeta('portions', (string) max(1, min(12, (int) $b['portions'])));
+        if (isset($b['meals'])) Db::setMeta('meals', (string) max(1, min(7, (int) $b['meals'])));
         return self::settings();
     }
 
@@ -208,7 +197,9 @@ final class Api
         foreach (array_filter(array_map('intval', explode(',', (string) ($q['include'] ?? '')))) as $id) {
             if (!in_array($id, array_column($all, 'id'), true) && Db::one('SELECT id FROM recipes WHERE id = ?', [$id])) $all[] = self::recipe($id);
         }
+        $anchors = self::anchors($q['anchors'] ?? '');
         foreach ($all as $r) {
+            if ($anchors && !Inv::usesAnchors($r['ingredients'], $anchors)) continue;
             $e = Inv::evaluate($r, $p, $stock);
             unset($e['ingredients']);
             $out[] = ['recipe' => $r] + $e;
@@ -217,13 +208,26 @@ final class Api
         return ['portions' => $p, 'results' => $out];
     }
 
+    /** "ground beef, spinach" (or a list) into clean names. */
+    private static function anchors($v): array
+    {
+        $list = is_array($v) ? $v : preg_split('/,|\n/', (string) $v);
+        $out = [];
+        foreach ($list as $x) {
+            $x = trim(mb_substr((string) $x, 0, 60));
+            if ($x !== '' && Inv::key($x) !== '') $out[] = $x;
+        }
+        return array_slice(array_values(array_unique($out)), 0, 5);
+    }
+
     private static function aiRecipes(array $b): array
     {
         $count = max(1, min(7, (int) ($b['count'] ?? 3)));
         $p = self::portions($b);
         Db::run("DELETE FROM recipes WHERE saved = 0 AND created_at < datetime('now', '-2 days') AND id NOT IN (SELECT recipe_id FROM plan)");
         $titles = array_column(Db::all('SELECT title FROM recipes WHERE saved = 1 ORDER BY id DESC LIMIT 40'), 'title');
-        $found = Ai::recipes(mb_substr(trim((string) ($b['wish'] ?? '')), 0, 300), $count, (string) Db::meta('household', '2 adults and a baby'), (int) round($p), [], !empty($b['plan']) ? [] : $titles);
+        $skip = array_slice(array_map(fn($t) => mb_substr((string) $t, 0, 80), is_array($b['exclude'] ?? null) ? $b['exclude'] : []), 0, 20);
+        $found = Ai::recipes(mb_substr(trim((string) ($b['wish'] ?? '')), 0, 300), $count, (string) Db::meta('household', '2 adults and a baby'), (int) round($p), self::anchors($b['anchors'] ?? []), array_merge(!empty($b['plan']) ? [] : $titles, $skip));
         $stock = Inv::stockMap();
         $out = [];
         foreach ($found as $c) {
@@ -238,75 +242,83 @@ final class Api
 
     // ---------- plan ----------
 
+    private static function slots(): int
+    {
+        return (int) Db::meta('meals', '5');
+    }
+
+    /** Planned dinners that haven't been cooked yet take their share of the stock, in order. */
     private static function plan(): array
     {
-        $rows = Db::all('SELECT * FROM plan WHERE date >= ? ORDER BY date', [date('Y-m-d', strtotime('-1 day'))]);
         $stock = Inv::stockMap();
         $out = [];
-        foreach ($rows as $r) {
+        foreach (Db::all('SELECT * FROM plan ORDER BY id') as $r) {
             $rec = self::recipe((int) $r['recipe_id']);
-            $e = Inv::evaluate($rec, (float) $r['portions'], $stock, $r['date']);
+            $e = Inv::evaluate($rec, (float) $r['portions'], $stock);
             $out[] = [
-                'id' => (int) $r['id'], 'date' => $r['date'], 'portions' => (int) $r['portions'], 'cooked' => $r['cooked_at'] !== null,
+                'id' => (int) $r['id'], 'portions' => (int) $r['portions'], 'cooked' => $r['cooked_at'] !== null,
                 'recipe' => ['id' => $rec['id'], 'title' => $rec['title'], 'minutes' => $rec['minutes']],
                 'missing' => $r['cooked_at'] ? [] : $e['missing'],
             ];
             if (!$r['cooked_at']) foreach ($rec['ingredients'] as $ing) Inv::take($stock, $ing, (float) $r['portions'] / max(1, $rec['portions']));
         }
-        return ['days' => $out];
+        return ['slots' => self::slots(), 'meals' => $out];
     }
 
+    /** Add a dinner, or with replace_id swap one that's already planned. */
     private static function setPlan(array $b): array
     {
-        $date = self::date($b['date'] ?? null);
         $rid = (int) ($b['recipe_id'] ?? 0);
-        if (!$date || !Db::one('SELECT id FROM recipes WHERE id = ?', [$rid])) throw new HttpError(400, 'Pick a day and a recipe.');
+        if (!Db::one('SELECT id FROM recipes WHERE id = ?', [$rid])) throw new HttpError(400, 'Pick a recipe.');
         $p = is_numeric($b['portions'] ?? null) ? max(1, (int) $b['portions']) : (int) Db::meta('portions', '3');
         Db::run('UPDATE recipes SET saved = 1 WHERE id = ?', [$rid]);
-        Db::run('INSERT INTO plan (date, recipe_id, portions) VALUES (?, ?, ?) ON CONFLICT(date) DO UPDATE SET recipe_id = excluded.recipe_id, portions = excluded.portions, cooked_at = NULL', [$date, $rid, $p]);
+        if (!empty($b['replace_id'])) {
+            if (!Db::run('UPDATE plan SET recipe_id = ?, portions = ?, cooked_at = NULL WHERE id = ?', [$rid, $p, (int) $b['replace_id']])) throw new HttpError(404, 'That planned dinner is gone.');
+            return ['ok' => true];
+        }
+        $n = (int) Db::one('SELECT COUNT(*) c FROM plan')['c'];
+        if ($n >= self::slots()) throw new HttpError(409, 'The week is full (' . self::slots() . ' dinners). Replace one instead.');
+        Db::run('INSERT INTO plan (recipe_id, portions) VALUES (?, ?)', [$rid, $p]);
         return ['ok' => true];
     }
 
-    /** Fill the empty days of the next week, using up stock first. mode "ai" asks Claude for new dinners first. */
+    /** Fill the empty slots of the week, using up stock first. mode "ai" asks Claude for new dinners first. */
     private static function generatePlan(array $b): array
     {
         $p = (int) Db::meta('portions', '3');
-        $days = [];
-        for ($i = 0; $i < 7; $i++) $days[] = date('Y-m-d', strtotime("+$i days"));
-        $taken = array_column(Db::all('SELECT date FROM plan WHERE date >= ?', [$days[0]]), 'date');
-        $free = array_values(array_diff($days, $taken));
-        if (!$free) return ['planned' => 0, 'message' => 'The week is already planned.'];
+        $free = self::slots() - (int) Db::one('SELECT COUNT(*) c FROM plan')['c'];
+        if ($free <= 0) return ['planned' => 0, 'message' => 'The week is already full.'];
 
         $fresh = [];
         if (($b['mode'] ?? '') === 'ai') {
-            $r = self::aiRecipes(['count' => count($free), 'plan' => true, 'wish' => (string) ($b['wish'] ?? 'A varied week of dinners that uses up what expires first.')]);
+            $r = self::aiRecipes(['count' => $free, 'plan' => true, 'anchors' => $b['anchors'] ?? [], 'wish' => (string) ($b['wish'] ?? 'A varied week of dinners that uses up what expires first.')]);
             $fresh = array_column(array_column($r['results'], 'recipe'), 'id');
         }
 
         $stock = Inv::stockMap();
-        $used = array_column(Db::all('SELECT recipe_id FROM plan WHERE date >= ?', [$days[0]]), 'recipe_id');
-        foreach (Db::all('SELECT * FROM plan WHERE date >= ? AND cooked_at IS NULL', [$days[0]]) as $pl) {
+        $used = array_column(Db::all('SELECT recipe_id FROM plan'), 'recipe_id');
+        foreach (Db::all('SELECT * FROM plan WHERE cooked_at IS NULL ORDER BY id') as $pl) {
             $rec = self::recipe((int) $pl['recipe_id']);
             foreach ($rec['ingredients'] as $ing) Inv::take($stock, $ing, (float) $pl['portions'] / max(1, $rec['portions']));
         }
         $pool = $fresh ? array_map([self::class, 'recipe'], $fresh) : self::recipes();
         $planned = 0;
-        foreach ($free as $day) {
+        for ($i = 0; $i < $free; $i++) {
             $best = null;
             foreach ($pool as $r) {
                 if (in_array($r['id'], $used, true)) continue;
-                $e = Inv::evaluate($r, $p, $stock, $day);
+                $e = Inv::evaluate($r, $p, $stock);
                 if ($best === null || $e['score'] > $best[1]['score']) $best = [$r, $e];
             }
             if (!$best) break;
             [$r] = $best;
             Db::run('UPDATE recipes SET saved = 1 WHERE id = ?', [$r['id']]);
-            Db::run('INSERT INTO plan (date, recipe_id, portions) VALUES (?, ?, ?)', [$day, $r['id'], $p]);
+            Db::run('INSERT INTO plan (recipe_id, portions) VALUES (?, ?)', [$r['id'], $p]);
             foreach ($r['ingredients'] as $ing) Inv::take($stock, $ing, $p / max(1, $r['portions']));
             $used[] = $r['id'];
             $planned++;
         }
-        return ['planned' => $planned, 'message' => $planned < count($free) ? 'Not enough different recipes for every day. Add more recipes or plan with AI.' : ''];
+        return ['planned' => $planned, 'message' => $planned < $free ? 'Not enough different recipes to fill the week. Add recipes or plan with Claude.' : ''];
     }
 
     private static function cooked(int $id): array
@@ -342,7 +354,7 @@ final class Api
     {
         $stock = Inv::stockMap();
         $demand = [];
-        $rows = Db::all('SELECT * FROM plan WHERE date >= ? AND cooked_at IS NULL ORDER BY date', [date('Y-m-d')]);
+        $rows = Db::all('SELECT * FROM plan WHERE cooked_at IS NULL ORDER BY id');
         foreach ($rows as $pl) {
             $rec = self::recipe((int) $pl['recipe_id']);
             $scale = (float) $pl['portions'] / max(1, $rec['portions']);

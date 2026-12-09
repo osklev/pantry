@@ -1,19 +1,13 @@
 // Pantry: a small single-page app. Vanilla JS, no build step.
 
 const $app = document.getElementById('app');
-const state = { settings: { portions: 3, household: '', ai: false }, stockFilter: 'all', stockSearch: '', ideas: [], wish: '' };
+const state = { settings: { portions: 3, meals: 5, household: '', ai: false }, stockFilter: 'all', stockSearch: '', ideas: [], wish: '', anchors: [] };
 
 // ---------- helpers ----------
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const today = () => iso(new Date());
-const addDays = (n, from = new Date()) => { const d = new Date(from.getFullYear(), from.getMonth(), from.getDate() + n); return d; };
 const daysUntil = (date) => Math.round((new Date(`${date}T12:00:00`) - new Date(`${today()}T12:00:00`)) / 86400000);
-const dayLabel = (date) => {
-  const n = daysUntil(date);
-  const d = new Date(`${date}T12:00:00`);
-  return { top: n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : d.toLocaleDateString('en-GB', { weekday: 'short' }), sub: d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) };
-};
 const num = (n) => String(Math.round(n * 100) / 100);
 const amount = (qty, unit) => (qty == null ? '' : `${num(qty)}${unit ? ' ' + unit : ''}`.trim());
 const LOC = { fridge: 'Fridge', freezer: 'Freezer', pantry: 'Pantry', spice: 'Spices' };
@@ -28,7 +22,6 @@ async function api(path, { method = 'GET', body } = {}) {
   });
   let data = null;
   try { data = await res.json(); } catch { /* empty */ }
-  if (res.status === 401 && path !== '/login') { renderLogin(); throw new Error('login'); }
   if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
   return data;
 }
@@ -43,7 +36,7 @@ function toast(msg) {
 
 /** Run an action; show errors as a toast. */
 async function attempt(fn) {
-  try { return await fn(); } catch (e) { if (e.message !== 'login') toast(e.message); return undefined; }
+  try { return await fn(); } catch (e) { toast(e.message); return undefined; }
 }
 
 /** One dialog at a time. Returns the element; `html` goes inside the padded body. */
@@ -90,30 +83,8 @@ function expiryTag(date) {
 
 // ---------- boot ----------
 async function boot() {
-  const me = await api('/me');
-  if (!me.loggedIn) return renderLogin();
   state.settings = await api('/settings');
   route();
-}
-
-function renderLogin() {
-  $app.innerHTML = `<div class="login"><form id="login" class="card raised">
-    <h1>Pantry</h1>
-    <label class="field">Password<input type="password" name="password" autocomplete="current-password" required autofocus></label>
-    <p class="err" id="login-err" hidden></p>
-    <button class="btn primary" type="submit">Log in</button>
-  </form></div>`;
-  document.getElementById('login').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const err = document.getElementById('login-err');
-    try {
-      await api('/login', { method: 'POST', body: { password: e.target.password.value } });
-      boot();
-    } catch (x) {
-      err.textContent = x.message;
-      err.hidden = false;
-    }
-  });
 }
 
 // ---------- shell + routing ----------
@@ -280,7 +251,7 @@ async function readIntake(d, payload) {
     reviewIntake(d, items);
   } catch (e) {
     d.close();
-    if (e.message !== 'login') toast(e.message);
+    toast(e.message);
   }
 }
 
@@ -338,52 +309,79 @@ function applyFit(root) {
   root.querySelectorAll('.fit > i').forEach((i) => { const m = i.className.match(/^w(\d+)$/); if (m) { i.style.width = `${m[1]}%`; i.className = ''; } });
 }
 
+const suggestUrl = (extra = {}) => {
+  const q = new URLSearchParams({ portions: state.settings.portions, include: state.ideas.join(','), anchors: state.anchors.join(','), ...extra });
+  return `/suggest?${q}`;
+};
+
 async function viewCook() {
   shell('cook', '<div class="boot">Loading…</div>');
-  const s = await attempt(() => api(`/suggest?portions=${state.settings.portions}&include=${state.ideas.join(',')}`));
+  const s = await attempt(() => api(suggestUrl()));
   if (!s) return;
-  const ready = s.results.filter((r) => !r.missing.length);
-  const near = s.results.filter((r) => r.missing.length && r.missing.length <= 2);
-  const rest = s.results.filter((r) => r.missing.length > 2);
-
-  const ideas = state.ideas.map((id) => s.results.find((r) => r.recipe.id === id) || null).filter(Boolean);
+  const withA = state.anchors.length > 0;
+  const isIdea = (r) => state.ideas.includes(r.recipe.id);
+  const ideas = s.results.filter(isIdea);
+  const mine = s.results.filter((r) => !isIdea(r));
   const section = (title, arr, hint) => arr.length ? `<div class="stack"><p class="label">${title}</p>${hint ? `<p class="muted">${hint}</p>` : ''}${arr.map((r) => recipeCard(r)).join('')}</div>` : '';
+
+  let body;
+  if (withA) {
+    body = `${section('From your recipes', mine, 'Anything else you need goes on the shopping list.')}
+      ${mine.length ? '' : `<div class="empty">None of your saved recipes use ${esc(state.anchors.join(' and '))}.${state.settings.ai ? ' Ask Claude for ideas.' : ''}</div>`}`;
+  } else {
+    body = `${section('Ready to cook', mine.filter((r) => !r.missing.length))}
+      ${section('Nearly there', mine.filter((r) => r.missing.length && r.missing.length <= 2), 'One or two things to pick up.')}
+      ${section('Needs a shop', mine.filter((r) => r.missing.length > 2).slice(0, 6))}
+      ${!mine.length ? '<div class="empty">No recipes yet. Add some under More.</div>' : ''}`;
+  }
 
   shell('cook', `
     <div class="head"><div><h1>Cook</h1><p class="lede">Matched against what you have, for ${s.portions} portions</p></div>
       <div class="stepper" role="group" aria-label="Portions"><button id="pm" aria-label="Fewer portions">−</button><output>${state.settings.portions}</output><button id="pp" aria-label="More portions">+</button></div></div>
     <form id="ask" class="card raised stack">
-      <label class="field">Ask Claude for new ideas
-        <input type="text" name="wish" maxlength="300" placeholder="quick, no meat, something the baby can share…" value="${esc(state.wish)}"></label>
-      <button class="btn primary" type="submit" ${state.settings.ai ? '' : 'disabled'}>Suggest 3 dinners</button>
-      ${state.settings.ai ? '' : '<p class="err">Needs the AI key on the server (see README).</p>'}
+      <label class="field">Cook with only these (optional)
+        <input type="text" name="anchors" maxlength="200" placeholder="ground beef, spinach" value="${esc(state.anchors.join(', '))}"></label>
+      <p class="muted">Name the few things you want to use. Everything else comes from the shop, whatever else you have at home.</p>
+      <label class="field">Anything else? (optional)
+        <input type="text" name="wish" maxlength="300" placeholder="quick, no oven, something the baby can share" value="${esc(state.wish)}"></label>
+      <div class="row wrap"><button class="btn primary grow" type="submit" ${state.settings.ai ? '' : 'disabled'}>Ask Claude</button>
+        <button class="btn grow" type="button" id="search">Search my recipes</button></div>
+      ${state.settings.ai ? '' : '<p class="err">Claude needs the API key on the server (see README).</p>'}
+      ${withA ? `<div class="row between"><span class="tag accent">Cooking with: ${esc(state.anchors.join(', '))}</span><button class="btn small" type="button" id="clear">Clear</button></div>` : ''}
     </form>
     ${ideas.length ? `<div class="stack"><p class="label">New ideas from Claude</p>${ideas.map((r) => recipeCard(r, '<span class="tag accent">new</span>')).join('')}</div>` : ''}
-    ${section('Ready to cook', ready.filter((r) => !state.ideas.includes(r.recipe.id)))}
-    ${section('Nearly there', near.filter((r) => !state.ideas.includes(r.recipe.id)), 'One or two things to pick up.')}
-    ${section('Needs a shop', rest.filter((r) => !state.ideas.includes(r.recipe.id)).slice(0, 6))}
-    ${!s.results.length ? '<div class="empty">No recipes yet. Add some under More.</div>' : ''}`);
+    ${body}`);
   applyFit($app);
 
   const setPortions = (n) => attempt(async () => { state.settings = await api('/settings', { method: 'PUT', body: { portions: n } }); viewCook(); });
   document.getElementById('pm').onclick = () => setPortions(Math.max(1, state.settings.portions - 1));
   document.getElementById('pp').onclick = () => setPortions(Math.min(12, state.settings.portions + 1));
+  const readForm = () => {
+    const f = document.getElementById('ask');
+    state.anchors = splitLines(f.anchors.value);
+    state.wish = f.wish.value;
+  };
+  document.getElementById('search').onclick = () => { readForm(); viewCook(); };
+  document.getElementById('clear')?.addEventListener('click', () => { state.anchors = []; state.ideas = []; viewCook(); });
   document.getElementById('ask').onsubmit = async (e) => {
     e.preventDefault();
-    state.wish = e.target.wish.value;
-    const btn = e.target.querySelector('button');
+    readForm();
+    const btn = e.target.querySelector('button[type=submit]');
     busy(btn, true);
-    const r = await attempt(() => api('/ai/recipes', { method: 'POST', body: { count: 3, wish: state.wish } }));
+    const r = await attempt(() => api('/ai/recipes', { method: 'POST', body: { count: 3, wish: state.wish, anchors: state.anchors, exclude: ideas.map((x) => x.recipe.title) } }));
     busy(btn, false);
     if (r) { state.ideas = r.results.map((x) => x.recipe.id); viewCook(); }
   };
   $app.querySelectorAll('.recipe').forEach((b) => (b.onclick = () => recipeSheet(+b.dataset.r)));
 }
 
-async function recipeSheet(id, { onChange } = {}) {
+/** opts: onChange (re-render after a change), planId (opened from the plan: then it can be replaced or ticked off). */
+async function recipeSheet(id, opts = {}) {
+  const { onChange, planId } = opts;
   const c = await attempt(() => api(`/recipes/${id}/check?portions=${state.settings.portions}`));
   if (!c) return;
   const r = c.recipe;
+  const done = onChange || route;
   const mark = (i) => (i.status === 'ok' ? '<span class="good">✓</span>' : i.status === 'short' ? '<span class="warn">±</span>' : '<span class="bad">✗</span>');
   const sc = c.portions / Math.max(1, r.portions);
   sheet(`
@@ -393,31 +391,52 @@ async function recipeSheet(id, { onChange } = {}) {
     <div>${c.ingredients.map((i) => `<div class="ing"><span class="mark">${mark(i)}</span><span>${esc(i.name)}${i.status === 'short' ? ` <span class="warn">(short ${esc(num(i.short))} ${esc(i.unit)})</span>` : ''}${i.expires ? ' <span class="tag accent">use soon</span>' : ''}</span><span class="q">${esc(i.qty == null ? '' : amount(Math.round(i.qty * sc * 10) / 10, i.unit))}</span></div>`).join('')}</div>
     ${r.steps.length ? `<ol class="steps">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
     <div class="sticky-actions">
-      <button class="btn primary" id="plan">Add to plan</button>
-      <button class="btn" id="cooked">Cooked it now</button>
-      ${r.saved ? '<button class="btn" id="edit">Edit</button>' : '<button class="btn" id="keep">Save recipe</button>'}
+      ${planId ? '<button class="btn primary" id="replace">Replace this dinner</button>' : '<button class="btn primary" id="plan">Add to this week</button>'}
+      <button class="btn" id="cooked">Cooked it</button>
+      ${r.saved ? '<button class="btn" id="edit">Edit</button>' : '<button class="btn" id="keep">Save recipe</button><button class="btn" id="nope">Not this one</button>'}
       <button class="btn" data-close>Close</button>
     </div>`, (d) => {
-    d.querySelector('#plan').onclick = () => pickDay(d, r, onChange);
+    d.querySelector('#plan')?.addEventListener('click', () => addToWeek(d, r, done));
+    d.querySelector('#replace')?.addEventListener('click', () => { d.close(); swapSheet({ planId, title: r.title }, done); });
     d.querySelector('#cooked').onclick = () => attempt(async () => {
-      const res = await api(`/recipes/${r.id}/cooked`, { method: 'POST', body: { portions: state.settings.portions } });
-      toastCooked(res);
-      d.close(); (onChange || route)();
+      if (planId) await markCooked(planId);
+      else toastCooked(await api(`/recipes/${r.id}/cooked`, { method: 'POST', body: { portions: state.settings.portions } }));
+      d.close(); done();
     });
-    d.querySelector('#keep')?.addEventListener('click', () => attempt(async () => { await api(`/recipes/${r.id}/keep`, { method: 'POST' }); toast('Saved to your recipes'); d.close(); (onChange || route)(); }));
-    d.querySelector('#edit')?.addEventListener('click', () => recipeEditor(r, onChange));
+    d.querySelector('#keep')?.addEventListener('click', () => attempt(async () => { await api(`/recipes/${r.id}/keep`, { method: 'POST' }); toast('Saved to your recipes'); d.close(); done(); }));
+    d.querySelector('#nope')?.addEventListener('click', () => { d.close(); dismissIdea(r); });
+    d.querySelector('#edit')?.addEventListener('click', () => recipeEditor(r, done));
   });
 }
 
-function pickDay(d, r, onChange) {
-  const days = Array.from({ length: 7 }, (_, n) => iso(addDays(n)));
-  d.querySelector('.body').innerHTML = `<h2>Which day?</h2><p class="muted">${esc(r.title)}</p>
-    <div class="stack">${days.map((x) => { const l = dayLabel(x); return `<button class="btn block" data-d="${x}">${l.top} · ${l.sub}</button>`; }).join('')}</div>
+/** Throw away a suggestion from Claude and ask for one more like it. */
+async function dismissIdea(r) {
+  await attempt(() => api(`/recipes/${r.id}`, { method: 'DELETE' }));
+  const others = state.ideas.filter((x) => x !== r.id);
+  state.ideas = others;
+  if (state.settings.ai) {
+    toast('Looking for another…');
+    const res = await attempt(() => api('/ai/recipes', { method: 'POST', body: { count: 1, wish: state.wish, anchors: state.anchors, exclude: [r.title] } }));
+    if (res) state.ideas = [...others, ...res.results.map((x) => x.recipe.id)];
+  }
+  viewCook();
+}
+
+/** Put a recipe into this week's dinners; if the week is full, choose which dinner it replaces. */
+async function addToWeek(d, r, done) {
+  const p = await attempt(() => api('/plan'));
+  if (!p) return;
+  if (p.meals.length < p.slots) {
+    await attempt(async () => { await api('/plan', { method: 'POST', body: { recipe_id: r.id, portions: state.settings.portions } }); d.close(); toast('Added to this week'); done(); });
+    return;
+  }
+  d.querySelector('.body').innerHTML = `<h2>The week is full</h2><p class="muted">Which dinner should “${esc(r.title)}” replace?</p>
+    <div class="stack">${p.meals.map((m) => `<button class="btn block" data-p="${m.id}">${esc(m.recipe.title)}${m.cooked ? ' (cooked)' : ''}</button>`).join('')}</div>
     <button class="btn" data-close>Cancel</button>`;
   d.querySelector('[data-close]').onclick = () => d.close();
-  d.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => attempt(async () => {
-    await api('/plan', { method: 'POST', body: { date: b.dataset.d, recipe_id: r.id, portions: state.settings.portions } });
-    d.close(); toast('Added to plan'); (onChange || route)();
+  d.querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => attempt(async () => {
+    await api('/plan', { method: 'POST', body: { replace_id: +b.dataset.p, recipe_id: r.id, portions: state.settings.portions } });
+    d.close(); toast('Replaced'); done();
   })));
 }
 
@@ -435,54 +454,89 @@ async function viewPlan() {
   shell('plan', '<div class="boot">Loading…</div>');
   const p = await attempt(() => api('/plan'));
   if (!p) return;
-  const days = Array.from({ length: 7 }, (_, n) => iso(addDays(n)));
-  const by = Object.fromEntries(p.days.map((d) => [d.date, d]));
-  const empty = days.filter((d) => !by[d]).length;
-  const todo = p.days.filter((d) => !d.cooked && d.date >= today() && d.missing.length).length;
+  const empty = Math.max(0, p.slots - p.meals.length);
+  const todo = p.meals.filter((m) => !m.cooked && m.missing.length).length;
+  const slots = [...p.meals, ...Array.from({ length: empty }, () => null)];
 
   shell('plan', `
-    <div class="head"><div><h1>Plan</h1><p class="lede">Dinners for the next 7 days, using up what expires first</p></div></div>
+    <div class="head"><div><h1>Plan</h1><p class="lede">${p.slots} dinners this week, cook them in any order</p></div></div>
     ${empty ? `<div class="row wrap"><button class="btn primary grow" id="gen">Plan from my recipes</button>
       <button class="btn grow" id="genai" ${state.settings.ai ? '' : 'disabled'}>Plan with Claude</button></div>` : ''}
     ${todo ? `<a class="banner card raised" href="#/shop"><span><b>${todo} dinner${todo > 1 ? 's' : ''} need shopping</b><br><span class="muted">See the shopping list</span></span><span>›</span></a>` : ''}
-    <div class="list">${days.map((date) => {
-      const l = dayLabel(date);
-      const e = by[date];
-      if (!e) return `<div class="day"><div class="d"><b>${l.top}</b>${l.sub}</div><span class="muted">Nothing planned</span><button class="btn small" data-choose="${date}">Choose</button></div>`;
-      return `<div class="day ${e.cooked ? 'cooked' : ''}"><div class="d"><b>${l.top}</b>${l.sub}</div>
-        <button class="cell" data-r="${e.recipe.id}"><span class="t">${esc(e.recipe.title)}</span>
-          <div class="tags">${e.cooked ? '<span class="tag good">cooked</span>' : e.missing.length ? `<span class="tag warn">needs ${e.missing.length} thing${e.missing.length > 1 ? 's' : ''}</span>` : '<span class="tag good">all in stock</span>'}</div></button>
-        <div class="row">${e.cooked ? '' : `<button class="icon-btn" data-cook="${e.id}" aria-label="Mark as cooked" title="Cooked it">✓</button>`}<button class="icon-btn" data-del="${e.id}" aria-label="Remove from plan" title="Remove">×</button></div></div>`;
+    <div class="list">${slots.map((m, n) => {
+      if (!m) return `<div class="day"><div class="d"><b>Dinner ${n + 1}</b></div><span class="muted">Nothing yet</span><button class="btn small" data-choose>Choose</button></div>`;
+      return `<div class="day ${m.cooked ? 'cooked' : ''}"><div class="d"><b>Dinner ${n + 1}</b></div>
+        <button class="cell" data-r="${m.recipe.id}" data-p="${m.id}"><span class="t">${esc(m.recipe.title)}</span>
+          <div class="tags">${m.cooked ? '<span class="tag good">cooked</span>' : m.missing.length ? `<span class="tag warn">needs ${m.missing.length} thing${m.missing.length > 1 ? 's' : ''}</span>` : '<span class="tag good">all in stock</span>'}</div></button>
+        <div class="row">${m.cooked ? '' : `<button class="icon-btn" data-cook="${m.id}" aria-label="Mark as cooked" title="Cooked it">✓</button><button class="icon-btn" data-swap="${m.id}" aria-label="Replace this dinner" title="Replace">⇄</button>`}<button class="icon-btn" data-del="${m.id}" aria-label="Remove from the week" title="Remove">×</button></div></div>`;
     }).join('')}</div>
-    ${p.days.some((d) => !d.cooked) ? '<button class="btn" id="clear">Clear the week</button>' : ''}`);
+    ${p.meals.length ? '<button class="btn" id="clear">Start a new week</button>' : ''}`);
 
   const generate = (mode) => async (e) => {
     busy(e.currentTarget, true);
-    const r = await attempt(() => api('/plan/generate', { method: 'POST', body: { mode } }));
+    const r = await attempt(() => api('/plan/generate', { method: 'POST', body: { mode, anchors: state.anchors, wish: state.wish } }));
     if (r?.message) toast(r.message);
     viewPlan();
   };
   document.getElementById('gen')?.addEventListener('click', generate('own'));
   document.getElementById('genai')?.addEventListener('click', generate('ai'));
-  document.getElementById('clear')?.addEventListener('click', () => attempt(async () => { await api('/plan/clear', { method: 'POST' }); viewPlan(); }));
-  $app.querySelectorAll('[data-r]').forEach((b) => (b.onclick = () => recipeSheet(+b.dataset.r, { onChange: viewPlan })));
+  document.getElementById('clear')?.addEventListener('click', () => {
+    sheet(`<h2>Start a new week?</h2><p class="muted">This clears all ${p.meals.length} dinners${p.meals.some((m) => !m.cooked) ? ', including ones you haven’t cooked' : ''}. Your recipes and stock stay.</p>
+      <div class="sticky-actions"><button class="btn primary" id="yes">Start a new week</button><button class="btn" data-close>Cancel</button></div>`, (d) => {
+      d.querySelector('#yes').onclick = () => attempt(async () => { await api('/plan/clear', { method: 'POST' }); d.close(); viewPlan(); });
+    });
+  });
+  $app.querySelectorAll('[data-r]').forEach((b) => (b.onclick = () => recipeSheet(+b.dataset.r, { onChange: viewPlan, planId: +b.dataset.p })));
   $app.querySelectorAll('[data-cook]').forEach((b) => (b.onclick = () => attempt(async () => { await markCooked(+b.dataset.cook); viewPlan(); })));
   $app.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => attempt(async () => { await api(`/plan/${b.dataset.del}`, { method: 'DELETE' }); viewPlan(); })));
-  $app.querySelectorAll('[data-choose]').forEach((b) => (b.onclick = () => choosePicker(b.dataset.choose)));
+  $app.querySelectorAll('[data-swap]').forEach((b) => (b.onclick = () => {
+    const m = p.meals.find((x) => x.id === +b.dataset.swap);
+    swapSheet({ planId: m.id, title: m.recipe.title }, viewPlan, p);
+  }));
+  $app.querySelectorAll('[data-choose]').forEach((b) => (b.onclick = () => swapSheet({ planId: null, title: '' }, viewPlan, p)));
 }
 
-async function choosePicker(date) {
-  const s = await attempt(() => api(`/suggest?portions=${state.settings.portions}`));
+/** Pick a dinner for an empty slot, or replace one you don't like: from your recipes, or a fresh idea from Claude. */
+async function swapSheet(target, done, plan) {
+  plan ??= await attempt(() => api('/plan'));
+  if (!plan) return;
+  const inPlan = new Set(plan.meals.map((m) => m.recipe.id));
+  const titles = plan.meals.map((m) => m.recipe.title);
+  let fresh = []; // suggestions from Claude made in this sheet
+  const s = await attempt(() => api(suggestUrl({ include: '' })));
   if (!s) return;
-  const l = dayLabel(date);
-  sheet(`<h2>${l.top} · ${l.sub}</h2><p class="muted">Best fits for your stock first</p>
-    <div class="stack">${s.results.slice(0, 12).map((r) => recipeCard(r)).join('')}</div><button class="btn" data-close>Cancel</button>`, (d) => {
+  const mine = s.results.filter((r) => !inPlan.has(r.recipe.id)).slice(0, 12);
+
+  const render = (d) => {
+    d.querySelector('.body').innerHTML = `
+      <h2>${target.planId ? 'Replace a dinner' : 'Choose a dinner'}</h2>
+      ${target.title ? `<p class="muted">Instead of “${esc(target.title)}”</p>` : ''}
+      <form id="more" class="stack">
+        <label class="field">Cook with (optional)<input type="text" name="anchors" maxlength="200" placeholder="ground beef" value="${esc(state.anchors.join(', '))}"></label>
+        <label class="field">Anything else? (optional)<input type="text" name="wish" maxlength="300" placeholder="something lighter" value="${esc(state.wish)}"></label>
+        <button class="btn primary" type="submit" ${state.settings.ai ? '' : 'disabled'}>Ask Claude for another</button>
+      </form>
+      ${fresh.length ? `<div class="stack"><p class="label">New from Claude</p>${fresh.map((r) => recipeCard(r, '<span class="tag accent">new</span>')).join('')}</div>` : ''}
+      <div class="stack"><p class="label">From your recipes</p>${mine.map((r) => recipeCard(r)).join('') || '<p class="muted">Nothing else saved.</p>'}</div>
+      <button class="btn" data-close>Cancel</button>`;
     applyFit(d);
+    d.querySelector('[data-close]').onclick = () => d.close();
     d.querySelectorAll('.recipe').forEach((b) => (b.onclick = () => attempt(async () => {
-      await api('/plan', { method: 'POST', body: { date, recipe_id: +b.dataset.r, portions: state.settings.portions } });
-      d.close(); viewPlan();
+      await api('/plan', { method: 'POST', body: { recipe_id: +b.dataset.r, portions: state.settings.portions, replace_id: target.planId || undefined } });
+      d.close(); toast(target.planId ? 'Replaced' : 'Added to this week'); done();
     })));
-  });
+    d.querySelector('#more').onsubmit = async (e) => {
+      e.preventDefault();
+      state.anchors = splitLines(e.target.anchors.value);
+      state.wish = e.target.wish.value;
+      const btn = e.target.querySelector('button');
+      busy(btn, true);
+      const r = await attempt(() => api('/ai/recipes', { method: 'POST', body: { count: 1, wish: state.wish, anchors: state.anchors, exclude: [...titles, target.title, ...fresh.map((x) => x.recipe.title)].filter(Boolean) } }));
+      if (r) fresh = [...r.results, ...fresh];
+      render(d);
+    };
+  };
+  sheet('', render);
 }
 
 // ---------- shop ----------
@@ -533,19 +587,19 @@ async function viewMore() {
     <h1>More</h1>
     <form id="set" class="card stack">
       <label class="field">Who you cook for (Claude uses this)<input type="text" name="household" maxlength="300" value="${esc(st.household)}"></label>
-      <label class="field">Dinner portions (a baby counts as about half)<input type="number" name="portions" min="1" max="12" value="${st.portions}"></label>
+      <label class="field">Dinners per week<input type="number" name="meals" min="1" max="7" value="${st.meals}"></label>
+      <label class="field">Portions per dinner (a baby counts as about half)<input type="number" name="portions" min="1" max="12" value="${st.portions}"></label>
       <button class="btn" type="submit">Save</button>
     </form>
     <div class="stack"><div class="head"><p class="label">Recipes · ${recipes.length}</p><button class="btn small" id="newr">+ New</button></div>
       <div class="list">${recipes.map((r) => `<button class="item" data-r="${r.id}"><div class="main"><div class="name">${esc(r.title)}</div><div class="sub">${r.source === 'starter' ? 'starter' : r.source === 'ai' ? 'from Claude' : 'yours'}${r.minutes ? ' · ' + r.minutes + ' min' : ''}</div></div><span>›</span></button>`).join('')}</div></div>
     <div class="stack">
       <button class="btn" id="backup">Download a backup</button>
-      <button class="btn" id="logout">Log out</button>
       <p class="muted">${st.ai ? 'AI is set up.' : 'AI is not set up yet: photos and idea suggestions are off.'}</p>
     </div>`);
   document.getElementById('set').onsubmit = (e) => {
     e.preventDefault();
-    attempt(async () => { state.settings = await api('/settings', { method: 'PUT', body: { household: e.target.household.value, portions: +e.target.portions.value } }); toast('Saved'); });
+    attempt(async () => { state.settings = await api('/settings', { method: 'PUT', body: { household: e.target.household.value, portions: +e.target.portions.value, meals: +e.target.meals.value } }); toast('Saved'); });
   };
   document.getElementById('newr').onclick = () => recipeEditor(null, viewMore);
   $app.querySelectorAll('[data-r]').forEach((b) => (b.onclick = () => recipeSheet(+b.dataset.r, { onChange: viewMore })));
@@ -557,7 +611,6 @@ async function viewMore() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
-  document.getElementById('logout').onclick = async () => { await api('/logout', { method: 'POST' }).catch(() => {}); renderLogin(); };
 }
 
 function recipeEditor(r, onChange) {
@@ -588,4 +641,4 @@ function recipeEditor(r, onChange) {
   });
 }
 
-boot().catch((e) => { if (e.message !== 'login') $app.innerHTML = `<p class="err">${esc(e.message)}</p>`; });
+boot().catch((e) => { $app.innerHTML = `<p class="err">${esc(e.message)}</p>`; });

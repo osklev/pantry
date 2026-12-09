@@ -34,14 +34,13 @@ jobs:
       # Folder on the server that holds the app. The subdomain's document root must be <this>/public.
       APP_DIR: ${{ vars.PANTRY_APP_DIR }}
       APP_URL: ${{ vars.PANTRY_URL }}
-      PANTRY_PASSWORD: ${{ secrets.PANTRY_PASSWORD }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Check the settings
         run: |
-          for v in NETCUP_HOST NETCUP_USER APP_DIR PANTRY_PASSWORD; do
+          for v in NETCUP_HOST NETCUP_USER APP_DIR; do
             if [ -z "${!v}" ]; then echo "::error::$v is missing. See README, section Deploy."; exit 1; fi
           done
           case "$APP_DIR" in
@@ -51,10 +50,8 @@ jobs:
 
       - name: Package
         run: |
-          # Only the password's hash goes to the server. The AI key is stored in config.php (mode 600, outside the web root).
+          # The AI key is stored in config.php (mode 600, outside the web root).
           php -r 'echo "<?php\nreturn " . var_export([
-            "password_hash" => password_hash(getenv("PANTRY_PASSWORD"), PASSWORD_DEFAULT),
-            "session_days" => 60,
             "anthropic_key" => getenv("ANTHROPIC_API_KEY") ?: "",
           ], true) . ";\n";' > config.php
           tar -czf app.tgz public src config.php
@@ -86,10 +83,10 @@ jobs:
         if: ${{ vars.PANTRY_URL != '' }}
         run: |
           sleep 3
-          code=$(curl -sS -o body.txt -w '%{http_code}' "$APP_URL/api/me" || true)
-          echo "GET /api/me -> HTTP $code"
+          code=$(curl -sS -o body.txt -w '%{http_code}' "$APP_URL/api/settings" || true)
+          echo "GET /api/settings -> HTTP $code"
           head -c 600 body.txt; echo
-          if [ "$code" != 200 ] || ! grep -q '"loggedIn":false' body.txt; then
+          if [ "$code" != 200 ] || ! grep -q '"meals"' body.txt; then
             echo "::error::The app didn't answer as expected. See the response above."
             exit 1
           fi
