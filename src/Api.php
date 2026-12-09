@@ -32,6 +32,7 @@ final class Api
             ['GET', '#^/recipes$#', fn() => !empty($query['brief']) ? self::recipesBrief() : self::recipes()],
             ['POST', '#^/recipes$#', fn() => self::saveRecipe(null, $body)],
             ['POST', '#^/recipes/bulk$#', fn() => self::bulkRecipes($body)],
+            ['POST', '#^/recipes/amounts$#', fn() => self::fixAmounts($body)],
             ['GET', '#^/imports$#', fn() => self::imports()],
             ['DELETE', '#^/imports/([A-Za-z0-9_-]{1,40})$#', fn($m) => self::undoImport($m[1])],
             ['GET', '#^/rev$#', fn() => ['rev' => Db::meta('rev', '0')]],
@@ -274,6 +275,41 @@ final class Api
             throw $e;
         }
         return ['saved' => $saved, 'skipped' => $skipped, 'failed' => $failed, 'why' => $why];
+    }
+
+    /**
+     * Re-read amounts in saved recipes (the page finds the lines; this applies them). Each change names the line it replaces,
+     * by position and old name, so a recipe edited in the meantime is left alone. Recipes stay in their import.
+     */
+    private static function fixAmounts(array $b): array
+    {
+        $recipes = $lines = 0;
+        Backup::before('amounts');
+        $pdo = Db::pdo();
+        $pdo->beginTransaction();
+        try {
+            foreach (array_slice(is_array($b['fixes'] ?? null) ? $b['fixes'] : [], 0, 300) as $f) {
+                $row = Db::one('SELECT ingredients FROM recipes WHERE id = ? AND saved = 1', [(int) ($f['id'] ?? 0)]);
+                if (!$row) continue;
+                $list = json_decode($row['ingredients'], true) ?: [];
+                $n = 0;
+                foreach (array_slice(is_array($f['changes'] ?? null) ? $f['changes'] : [], 0, 40) as $c) {
+                    $i = (int) ($c['i'] ?? -1);
+                    if (!isset($list[$i]) || !empty($list[$i]['ref']) || mb_strtolower((string) ($list[$i]['name'] ?? '')) !== mb_strtolower((string) ($c['was'] ?? ''))) continue;
+                    $list[$i] = ['name' => (string) ($c['name'] ?? ''), 'qty' => $c['qty'] ?? null, 'unit' => (string) ($c['unit'] ?? '')];
+                    $n++;
+                }
+                if (!$n) continue;
+                Db::run('UPDATE recipes SET ingredients = ? WHERE id = ?', [json_encode(Ai::cleanIngredients($list), JSON_UNESCAPED_UNICODE), (int) $f['id']]);
+                $recipes++;
+                $lines += $n;
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+        return ['recipes' => $recipes, 'lines' => $lines];
     }
 
     /** Recent imports, newest first, so one can be undone. Editing a recipe takes it out of its import. */
@@ -543,6 +579,8 @@ final class Api
     /** Ticked off in the shop: it becomes stock (and a manual line disappears). */
     private static function bought(array $b): array
     {
+        // A line that is already gone was ticked off (or removed) on the other phone: stock is not added a second time.
+        if (!empty($b['shopping_id']) && !Db::one('SELECT id FROM shopping WHERE id = ?', [(int) $b['shopping_id']])) return ['ok' => true, 'skipped' => true];
         Inv::addItem((string) ($b['name'] ?? ''), self::qty($b['qty'] ?? null), (string) ($b['unit'] ?? ''), (string) ($b['location'] ?? ''), self::date($b['expires'] ?? null));
         if (!empty($b['shopping_id'])) Db::run('DELETE FROM shopping WHERE id = ?', [(int) $b['shopping_id']]);
         return ['ok' => true];

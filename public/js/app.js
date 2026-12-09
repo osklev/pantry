@@ -1,6 +1,8 @@
 // Pantry: a small single-page app. Vanilla JS, no build step.
 import { lang, setLang, locale, uLabel } from './i18n.js';
 import { parseRecipes, parseRecipeCsv } from './recipeparse.js';
+import { parseLine, repairIngredient } from './amount.js';
+import { createQueue, queueable, opId, applyQueue, tempId } from './queue.js';
 
 const $app = document.getElementById('app');
 const state = { settings: { portions: 3, meals: 5, household: '', ai: false }, stockFilter: 'all', stockSearch: '', ideas: [], wish: '', anchors: [] };
@@ -15,18 +17,23 @@ const amount = (qty, unit) => (qty == null ? '' : `${num(qty)}${unit ? ' ' + uLa
 const LOC = { fridge: 'Fridge', freezer: 'Freezer', pantry: 'Pantry', spice: 'Spices' };
 const UNITS = ['', 'g', 'kg', 'ml', 'dl', 'l'];
 
-async function api(path, { method = 'GET', body } = {}) {
+const raw = (path, { method = 'GET', body, op } = {}) => fetch(`api${path}`, {
+  method,
+  credentials: 'same-origin',
+  headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'pantry', ...(op ? { 'X-Op-Id': op } : {}) },
+  body: body ? JSON.stringify(body) : undefined,
+  signal: op && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined,   // a change on a bad connection waits in the queue instead of hanging
+});
+
+async function api(path, { method = 'GET', body, op } = {}) {
   let res;
   try {
-    res = await fetch(`api${path}`, {
-      method,
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'pantry' },
-      body: body ? JSON.stringify(body) : undefined,
-    });
+    res = await raw(path, { method, body, op });
   } catch {
     showOffline(true);
-    throw new Error('You are offline. Changes can’t be saved until you’re back online.');
+    const e = new Error('You are offline. Changes can’t be saved until you’re back online.');
+    e.offline = true;
+    throw e;
   }
   // The service worker answers from its saved copy when there is no connection.
   if (method === 'GET') showOffline(res.headers.get('X-From-Cache') === '1');
@@ -38,15 +45,66 @@ async function api(path, { method = 'GET', body } = {}) {
   return data;
 }
 
-/** A thin bar while the app shows its saved copy. */
-function showOffline(on) {
+// ---------- changes made without a connection ----------
+// Only the shopping list. Each change has an id; if the phone can't reach the server the change waits in localStorage and is
+// sent, in order, when it can. The server remembers ids, so a change whose answer got lost is never applied twice.
+const queue = createQueue((() => { try { return localStorage; } catch { return { getItem: () => null, setItem: () => {} }; } })());
+
+async function change(method, path, body) {
+  if (!queueable(method, path)) return api(path, { method, body });
+  const id = opId();
+  try {
+    return await api(path, { method, body, op: id });
+  } catch (e) {
+    if (!e.offline) throw e;
+    if (!queue.add({ id, method, path, body: body ?? null })) throw new Error('Too many changes are waiting to be sent. Get back online first.');
+    syncBar();
+    return { queued: true, id };
+  }
+}
+
+let flushing = false;
+/** Sends the waiting changes, oldest first. Stops at the first one that can't get through; returns how many were sent. */
+async function flushQueue() {
+  if (flushing || !queue.size()) return 0;
+  flushing = true;
+  let sent = 0;
+  try {
+    for (const op of queue.list()) {
+      let res;
+      try { res = await raw(op.path, { method: op.method, body: op.body, op: op.id }); } catch { showOffline(true); break; }
+      if (res.status >= 500) break;                                   // the server is struggling: keep it and try again later
+      if (!res.ok && res.status !== 404) {                            // refused for good (404 means the line is already gone, which is what was wanted)
+        let msg = ''; try { msg = (await res.json()).error || ''; } catch { /* no body */ }
+        toast(msg || 'One change could not be saved.');
+      }
+      queue.remove(op.id);
+      sent++;
+    }
+  } finally { flushing = false; syncBar(); }
+  if (sent) {
+    showOffline(false);
+    toast(sent === 1 ? '1 change sent' : `${sent} changes sent`);
+    const editing = document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+    if (!editing) route();
+  }
+  return sent;
+}
+
+/** A thin bar while the app shows its saved copy or has changes it hasn't been able to send yet. */
+function showOffline(on) { state.offline = on; syncBar(); }
+function syncBar() {
   let bar = document.getElementById('offline');
-  if (!on) { bar?.remove(); return; }
-  if (bar) return;
-  bar = document.createElement('div');
-  bar.id = 'offline'; bar.className = 'offline'; bar.setAttribute('role', 'status');
-  bar.textContent = 'Offline: showing the last saved copy. Changes can’t be saved.';
-  document.body.append(bar);
+  const n = queue.size();
+  if (!state.offline && !n) { bar?.remove(); return; }
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'offline'; bar.className = 'offline'; bar.setAttribute('role', 'status');
+    document.body.append(bar);
+  }
+  bar.replaceChildren();
+  if (state.offline) bar.append(Object.assign(document.createElement('span'), { textContent: 'Offline: showing the last saved copy. Shopping list changes wait here and are sent later; other changes can’t be saved.' }));
+  if (n) bar.append(Object.assign(document.createElement('span'), { textContent: n === 1 ? '1 change waiting to be sent.' : `${n} changes waiting to be sent.` }));
 }
 
 function toast(msg) {
@@ -77,26 +135,6 @@ function sheet(html, mount) {
   return d;
 }
 
-/** "2 eggs", "500 g flour", "1,5 l milk", "3 cloves garlic", "salt". */
-const LINE = /^\s*(\d+(?:[.,]\d+)?)\s*(kg|g|ml|dl|l|pcs|pc|x|stycken|styck|st|tbsp|tsp|msk|tsk|krm|cloves?|klyftor|klyfta|bunch(?:es)?|knippen|knippe|cans?|burkar|burk|packs?|förp|paket|pinch|nypa|slices?|skivor|skiva)?(?![\p{L}])\.?\s*(?:(?:of|av)\s+)?(.+)$/iu;
-function parseLine(line) {
-  const t = line.trim();
-  if (!t) return null;
-  const m = t.match(LINE);
-  if (!m) return { name: t, qty: null, unit: '' };
-  let unit = (m[2] || '').toLowerCase();
-  if (['pcs', 'pc', 'x', 'st', 'styck', 'stycken'].includes(unit)) unit = '';
-  if (unit === 'msk') unit = 'tbsp';
-  if (unit === 'tsk') unit = 'tsp';
-  if (unit === 'krm') unit = 'ml';
-  if (/^(cloves?|klyfta|klyftor)$/.test(unit)) unit = 'clove';
-  if (/^(bunch|knippe)/.test(unit)) unit = 'bunch';
-  if (/^(cans?|burk|burkar)$/.test(unit)) unit = 'can';
-  if (/^(packs?|förp|paket)$/.test(unit)) unit = 'pack';
-  if (/^(pinch|nypa)$/.test(unit)) unit = 'pinch';
-  if (/^(slices?|skiva|skivor)$/.test(unit)) unit = 'slice';
-  return { name: m[3].trim(), qty: parseFloat(m[1].replace(',', '.')), unit };
-}
 /** In a recipe, "@Pulled pork" points to another saved recipe (no amount): the server turns the title into the recipe. */
 function parseIng(line) {
   const m = line.match(/^\s*@\s*(.+?)\s*$/);
@@ -152,6 +190,9 @@ async function boot() {
   setLang(state.settings.lang);
   route();
   if (!state.settings.demo) { registerWorker(); watchOtherPhone(); }
+  window.addEventListener('online', flushQueue);
+  flushQueue();
+  syncBar();
 }
 
 /** Keeps the app and the lists openable without a connection (a shop basement): the worker saves the last answer of every read. */
@@ -173,6 +214,7 @@ function watchOtherPhone() {
     busy = true;
     try {
       const { rev } = await api('/rev');
+      if (queue.size() && await flushQueue()) return;       // sent some changes: the list was drawn again
       const editing = document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
       if (rev !== state.rev && !editing) { const keep = rev; route(); state.rev = keep; }
     } catch { /* offline: try again later */ } finally { busy = false; }
@@ -694,8 +736,9 @@ async function swapSheet(target, done, plan) {
 // ---------- shop ----------
 async function viewShop() {
   shell('shop', '<div class="boot">Loading…</div>');
-  const s = await attempt(() => api('/shopping'));
-  if (!s) return;
+  const fresh = await attempt(() => api('/shopping'));
+  if (!fresh) return;
+  const s = applyQueue(fresh, queue.list());           // what you did without a connection shows even though the server hasn't heard yet
   const line = (i) => `${i.name}${i.qty != null ? ' ' + amount(i.qty, i.unit) : ''}`;
   shell('shop', `
     <div class="head"><div><h1>Shop</h1><p class="lede">Only what the planned dinners need and you don’t have</p></div>
@@ -705,10 +748,12 @@ async function viewShop() {
         <span class="qty">${esc(amount(i.qty, i.unit))}</span><button class="btn small" data-got="${n}">Got it</button></div>`).join('')
         : '<div class="empty">Nothing needed. Plan some dinners and the gaps show up here.</div>'}</div></div>
     <div><p class="label">Other things</p>
-      <div class="list">${s.manual.map((i) => `<div class="item"><div class="main"><div class="name">${esc(i.name)}</div></div><span class="qty">${esc(amount(i.qty, i.unit))}</span>
-        <button class="btn small" data-mgot="${i.id}">Got it</button><button class="icon-btn" data-mdel="${i.id}" aria-label="Remove">×</button></div>`).join('')}</div>
+      <div class="list">${s.manual.map((i) => `<div class="item${i.pending ? ' pending' : ''}"><div class="main"><div class="name">${esc(i.name)}</div></div><span class="qty">${esc(amount(i.qty, i.unit))}</span>
+        <button class="btn small" data-mgot="${esc(i.id)}">Got it</button><button class="icon-btn" data-mdel="${esc(i.id)}" aria-label="Remove">×</button></div>`).join('')}</div>
       <form id="manual" class="row"><input type="text" name="text" placeholder="Add something, e.g. 2 l milk" aria-label="Add to list"><button class="btn" type="submit">Add</button></form></div>`);
 
+  const again = () => viewShop();
+  const waiting = (id) => queue.list().find((o) => tempId(o) === id);   // a line added offline that the server doesn't know yet
   document.getElementById('copy')?.addEventListener('click', async () => {
     const text = [...s.plan.map(line), ...s.manual.map(line)].join('\n');
     try { await navigator.clipboard.writeText(text); toast('List copied'); } catch { toast('Could not copy'); }
@@ -716,17 +761,26 @@ async function viewShop() {
   document.getElementById('manual').onsubmit = (e) => {
     e.preventDefault();
     const p = parseLine(e.target.text.value);
-    if (p) attempt(async () => { await api('/shopping', { method: 'POST', body: p }); viewShop(); });
+    if (p) attempt(async () => { await change('POST', '/shopping', p); again(); });
   };
   $app.querySelectorAll('[data-got]').forEach((b) => (b.onclick = () => {
     const i = s.plan[+b.dataset.got];
-    attempt(async () => { await api('/shopping/bought', { method: 'POST', body: { name: i.name, qty: i.qty, unit: i.unit, location: i.location } }); toast(`${i.name} added to stock`); viewShop(); });
+    attempt(async () => { await change('POST', '/shopping/bought', { name: i.name, qty: i.qty, unit: i.unit, location: i.location }); toast(`${i.name} added to stock`); again(); });
   }));
   $app.querySelectorAll('[data-mgot]').forEach((b) => (b.onclick = () => {
-    const i = s.manual.find((x) => x.id === +b.dataset.mgot);
-    attempt(async () => { await api('/shopping/bought', { method: 'POST', body: { name: i.name, qty: i.qty, unit: i.unit, shopping_id: i.id } }); toast(`${i.name} added to stock`); viewShop(); });
+    const i = s.manual.find((x) => String(x.id) === b.dataset.mgot);
+    attempt(async () => {
+      const add = waiting(i.id);
+      if (add) { queue.cancel(add.id); await change('POST', '/shopping/bought', { name: i.name, qty: i.qty, unit: i.unit }); }   // never reached the server: just stock it
+      else await change('POST', '/shopping/bought', { name: i.name, qty: i.qty, unit: i.unit, shopping_id: i.id });
+      toast(`${i.name} added to stock`); again();
+    });
   }));
-  $app.querySelectorAll('[data-mdel]').forEach((b) => (b.onclick = () => attempt(async () => { await api(`/shopping/${b.dataset.mdel}`, { method: 'DELETE' }); viewShop(); })));
+  $app.querySelectorAll('[data-mdel]').forEach((b) => (b.onclick = () => attempt(async () => {
+    const add = waiting(b.dataset.mdel);
+    if (add) { queue.cancel(add.id); syncBar(); } else await change('DELETE', `/shopping/${b.dataset.mdel}`);
+    again();
+  })));
 }
 
 // ---------- more ----------
@@ -752,6 +806,7 @@ async function viewMore() {
         <button class="btn small" data-undo="${esc(i.batch)}" data-n="${i.n}">Undo</button></div>`).join('')}</div>
       <p class="muted">Undo removes the recipes of one import. Recipes you have edited since, and any in this week’s plan, stay.</p></div>` : ''}
     <div class="stack">
+      ${recipes.length ? '<button class="btn" id="amounts">Check amounts in saved recipes</button>' : ''}
       <button class="btn" id="backup">Download a backup</button>
       ${st.backup ? `<p class="muted">Backed up automatically every day. Latest: ${esc(st.backup)}</p>` : ''}
       ${st.demo ? '<button class="btn" id="demoreset2">Reset demo</button>' : ''}
@@ -776,6 +831,7 @@ async function viewMore() {
     $app.querySelectorAll('#rlist [data-t]').forEach((b) => { b.hidden = !!q && !b.dataset.t.includes(q); });
   });
   $app.querySelectorAll('[data-undo]').forEach((b) => (b.onclick = () => undoSheet(b.dataset.undo, +b.dataset.n)));
+  document.getElementById('amounts')?.addEventListener('click', amountsSheet);
   document.getElementById('backup').onclick = () => attempt(async () => {
     const data = await api('/export');
     const a = document.createElement('a');
@@ -783,6 +839,44 @@ async function viewMore() {
     a.download = `pantry-backup-${today()}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+}
+
+/** Reads every saved ingredient line again with the current amount reader and offers to fix the ones it now reads better (ranges, "ca", cm, fractions). */
+function amountsSheet() {
+  sheet('<h2>Check amounts</h2><p class="muted" id="am-text">Reading every saved recipe again…</p><div class="sticky-actions"><button class="btn" type="button" data-close>Close</button></div>', async (d) => {
+    const all = await attempt(() => api('/recipes'));
+    if (!all || !d.isConnected) { d.close(); return; }
+    const fixes = [], sample = [];
+    let lines = 0;
+    for (const r of all) {
+      const changes = [];
+      (r.ingredients || []).forEach((ing, i) => {
+        const p = repairIngredient(ing);
+        if (!p) return;
+        changes.push({ i, was: ing.name, name: p.name, qty: p.qty, unit: p.unit });
+        if (sample.length < 6) sample.push([`${ing.qty != null ? amount(ing.qty, ing.unit) + ' ' : ''}${ing.name}`, `${amount(p.qty, p.unit)} ${p.name}`]);
+      });
+      if (changes.length) { fixes.push({ id: r.id, changes }); lines += changes.length; }
+    }
+    const text = d.querySelector('#am-text');
+    if (!fixes.length) { text.textContent = 'All amounts are already read as well as the app can.'; return; }
+    text.outerHTML = `<p>${lines} ${lines === 1 ? 'line' : 'lines'} in ${fixes.length} ${fixes.length === 1 ? 'recipe' : 'recipes'} can be read better.</p>
+      <div class="list">${sample.map(([a, b]) => `<div class="item"><div class="main"><div class="name">${esc(b)}</div><div class="sub">was: ${esc(a)}</div></div></div>`).join('')}</div>
+      <p class="muted">A range like 1-2 msk counts as the larger amount. A copy of everything is saved first, and the recipes stay in their import.</p>`;
+    const go = document.createElement('button');
+    go.className = 'btn'; go.type = 'button'; go.textContent = 'Fix them';
+    d.querySelector('.sticky-actions').prepend(go);
+    go.onclick = () => attempt(async () => {
+      go.disabled = true;
+      let recipes = 0, done = 0;
+      for (let i = 0; i < fixes.length; i += 150) {
+        const r = await api('/recipes/amounts', { method: 'POST', body: { fixes: fixes.slice(i, i + 150) } });
+        recipes += r.recipes; done += r.lines;
+      }
+      d.close(); viewMore();
+      toast(`${done} lines fixed in ${recipes} recipes`);
+    }).finally(() => { go.disabled = false; });
   });
 }
 

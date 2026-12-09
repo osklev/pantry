@@ -42,7 +42,7 @@ The sample data is in `src/Demo.php`. After changing the app, rebuild the demo a
 ```sh
 cp config.example.php config.php   # optionally put an API key in it
 npm run dev                        # http://127.0.0.1:8081
-npm test                           # starts the app on a throwaway database with a fake AI service
+npm test                           # amount reader, offline queue, then the app on a throwaway database with a fake AI service
 npm i --no-save playwright && npx playwright install chromium && npm run test:ui   # browser checks, also run in CI
 ```
 
@@ -75,9 +75,17 @@ it in `data/` as `pantry.db` (keep the old `pantry.db` aside first). Snapshots a
 (recipes you have edited since, and any in this week's plan, stay).
 
 **Offline and two phones:** `public/sw.js` saves the app and the last answer of every list, so the app opens in a shop basement and
-says it is showing the saved copy. Changes are not queued offline; they fail with a message. While the app is open it asks for a
-change counter (`GET /api/rev`, header `X-Pantry-Rev`) every 15 seconds and redraws when the other phone changed something,
-unless a sheet is open or a field is being typed in.
+says it is showing the saved copy. On the Shop tab you can still add a line, tick one off ("Got it") and remove one: those
+changes wait in the phone's storage (`public/js/queue.js`, shown with a count in the bar) and are sent in order when it is back
+online. Each carries an id (`X-Op-Id`) that the server records in the same transaction (table `ops`), so a change whose answer got
+lost is not applied twice; ticking a line the other phone already ticked adds no stock. Every other change is refused offline with
+a message. While the app is open it asks for a change counter (`GET /api/rev`, header `X-Pantry-Rev`) every 15 seconds and redraws
+when the other phone changed something, unless a sheet is open or a field is being typed in.
+
+**Amounts:** `public/js/amount.js` reads an ingredient line ("ca 2 dl", "1-2 msk", "½ tsk", "1 1/2 dl", "5 cl", "2 x 400 g",
+"en nypa", "ev 1 tsk x"). A range counts as its larger end, "ev" adds "(valfritt)" to the name, cl and hg become ml and g. More >
+Check amounts reads the saved recipes again with it and fixes lines the first reader got wrong (after a backup; recipes stay in
+their import).
 
 **Size envelope:** built for one household (two people) and up to about 2 000 recipes and 1 000 stock items. Cook gets only the
 60 best matches, the recipe list is sent without ingredients and steps, and the tests fail if 1 000 recipes make those payloads grow.

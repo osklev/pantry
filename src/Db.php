@@ -125,5 +125,10 @@ final class Db
             $pdo->exec("UPDATE recipes SET batch = 'legacy-koket' WHERE source = 'own' AND note LIKE 'Source: https://www.koket.se/%'");
             $pdo->exec('PRAGMA user_version = 3');
         }
+        if ($version < 4) {
+            // Changes a phone made without a connection are sent later with an id; a repeated id is ignored, so nothing is applied twice.
+            $pdo->exec("CREATE TABLE IF NOT EXISTS ops (id TEXT PRIMARY KEY, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
+            $pdo->exec('PRAGMA user_version = 4');
+        }
     }
 }

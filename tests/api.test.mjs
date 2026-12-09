@@ -6,6 +6,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { parseRecipes, parseRecipeCsv } from '../public/js/recipeparse.js';
+import { repairIngredient } from '../public/js/amount.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dir = mkdtempSync(join(tmpdir(), 'pantry-test-'));
@@ -281,6 +282,46 @@ try {
     assert.ok(after.includes('Undo 2 edited') && after.includes('Undo 3') && !after.includes('Undo 1') && !after.includes('Undo 4'));
     assert.ok(!(await ok('/imports')).some((i) => i.batch === 'testbatch1'), 'nothing left to undo');
     assert.equal((await api('/imports/bad%20id', 'DELETE')).status, 404);
+  });
+  await test('amounts read wrongly before can be fixed in place: only the lines that changed, still in their import, and a stale change is skipped', async () => {
+    const old = [{ name: '-2 msk crispy chili oil', qty: 1, unit: '' }, { name: 'ca 50 g ansjovis', qty: null, unit: '' }, { name: 'smör', qty: 50, unit: 'g' }, { name: 'ev salt', qty: null, unit: '' }];
+    await ok('/recipes/bulk', 'POST', { recipes: [{ title: 'Amounts 1', portions: 2, ingredients: old, steps: [] }], batch: 'amt1' });
+    const mine = async () => (await ok('/recipes')).find((r) => r.title === 'Amounts 1');
+    const r = await mine();
+    const changes = [];
+    r.ingredients.forEach((ing, i) => { const p = repairIngredient(ing); if (p) changes.push({ i, was: ing.name, ...p }); });
+    assert.equal(changes.length, 2, 'two lines can be read better, "ev salt" has no amount to find');
+    const res = await ok('/recipes/amounts', 'POST', { fixes: [{ id: r.id, changes }] });
+    assert.deepEqual(res, { recipes: 1, lines: 2 });
+    const after = await mine();
+    assert.deepEqual(after.ingredients.map((i) => [i.name, i.qty, i.unit]), [['crispy chili oil', 2, 'tbsp'], ['ansjovis', 50, 'g'], ['smör', 50, 'g'], ['ev salt', null, '']]);
+    assert.ok((await ok('/imports')).some((i) => i.batch === 'amt1'), 'the recipe stays in its import');
+    assert.deepEqual(await ok('/recipes/amounts', 'POST', { fixes: [{ id: r.id, changes }] }), { recipes: 0, lines: 0 }, 'a change whose line was already rewritten is skipped');
+    await ok('/imports/amt1', 'DELETE');
+  });
+  await test('changes sent twice with the same id are applied once; a ticked line that is already gone adds no stock', async () => {
+    const send = async (path, method, body, op) => {
+      const res = await fetch(`http://127.0.0.1:${APP}/api${path}`, { method, body: body ? JSON.stringify(body) : undefined, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'pantry', 'X-Op-Id': op } });
+      return { status: res.status, rev: res.headers.get('X-Pantry-Rev'), data: await res.json() };
+    };
+    const a = await send('/shopping', 'POST', { name: 'op test', qty: 3, unit: 'dl' }, 'optest-add-0001');
+    assert.equal(a.status, 200);
+    const again = await send('/shopping', 'POST', { name: 'op test', qty: 3, unit: 'dl' }, 'optest-add-0001');
+    assert.deepEqual(again.data, { duplicate: true });
+    assert.equal(again.rev, a.rev, 'a repeated change does not move the counter');
+    const list = (await ok('/shopping')).manual.filter((m) => m.name === 'op test');
+    assert.equal(list.length, 1);
+    const stockOf = async () => (await ok('/items')).filter((i) => i.name === 'op test').reduce((sum, i) => sum + (i.qty || 0), 0);
+    const buy = { name: 'op test', qty: 3, unit: 'dl', location: 'pantry', shopping_id: a.data.id };
+    assert.equal((await send('/shopping/bought', 'POST', buy, 'optest-buy-0001')).status, 200);
+    assert.equal(await stockOf(), 3);
+    assert.deepEqual((await send('/shopping/bought', 'POST', buy, 'optest-buy-0001')).data, { duplicate: true });
+    assert.equal(await stockOf(), 3, 'a retry adds nothing');
+    const other = await send('/shopping/bought', 'POST', buy, 'optest-buy-0002');          // the other phone ticked the same line: the line is gone
+    assert.deepEqual(other.data, { ok: true, skipped: true });
+    assert.equal(await stockOf(), 3, 'a second phone ticking the same line adds nothing');
+    assert.equal((await send('/shopping/9999', 'DELETE', null, 'optest-del-0001')).status, 200, 'removing a line that is gone is fine');
+    assert.equal((await fetch(`http://127.0.0.1:${APP}/api/shopping`, { method: 'POST', body: '{"name":"x"}', headers: { 'X-Requested-With': 'pantry', 'X-Op-Id': 'bad id!' } })).status, 200, 'an unusable id is ignored, not an error');
   });
   await test('every change moves a counter the other phone can ask for', async () => {
     const get = async () => (await fetch(`http://127.0.0.1:${APP}/api/rev`, { headers: { 'X-Requested-With': 'pantry' } })).headers.get('X-Pantry-Rev');

@@ -185,6 +185,8 @@ h2 { line-height: 1.2; }
 .suggest button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 #manual { margin-top: 18px; }
 .imp[hidden] { display: none; }
+.item.pending { opacity: .6; }
+.offline span + span { display: block; margin-top: 2px; }
 .offline { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--text); color: var(--bg); font-size: 14px; text-align: center; }
 #rsearch { width: 100%; }
 .item > .btn.small { flex: none; }

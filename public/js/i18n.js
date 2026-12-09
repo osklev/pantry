@@ -12,7 +12,7 @@ export function setLang(l) {
 }
 export const locale = () => (current === 'sv' ? 'sv-SE' : 'en-GB');
 
-const UNIT_SV = { tbsp: 'msk', tsp: 'tsk', pinch: 'nypa', pack: 'förp', clove: ['klyfta', 'klyftor'], bunch: ['knippe', 'knippen'], can: ['burk', 'burkar'], slice: ['skiva', 'skivor'] };
+const UNIT_SV = { tbsp: 'msk', tsp: 'tsk', pinch: 'nypa', pack: 'förp', clove: ['klyfta', 'klyftor'], bunch: ['knippe', 'knippen'], can: ['burk', 'burkar'], slice: ['skiva', 'skivor'], sprig: ['kvist', 'kvistar'], handful: ['näve', 'nävar'] };
 /** How a unit is written on screen. Stored units stay as they are (tbsp, clove ...). */
 export function uLabel(unit, qty) {
   if (current !== 'sv' || !unit) return unit || '';
@@ -97,10 +97,18 @@ const D = {
   'Found no recipes in that file. It needs a header row with Title and Ingredients.': 'Hittade inga recept i filen. Den behöver en rubrikrad med Titel och Ingredienser.',
   'Filter by title': 'Filtrera på titel', 'Select shown': 'Markera visade', 'Select none': 'Avmarkera alla',
   'You are offline. Changes can’t be saved until you’re back online.': 'Du är offline. Ändringar kan inte sparas förrän du är online igen.',
-  'Offline: showing the last saved copy. Changes can’t be saved.': 'Offline: visar senast sparade kopia. Ändringar kan inte sparas.',
+  'Offline: showing the last saved copy. Shopping list changes wait here and are sent later; other changes can’t be saved.': 'Offline: visar senast sparade kopia. Ändringar i inköpslistan väntar här och skickas senare; andra ändringar kan inte sparas.',
+  '1 change waiting to be sent.': '1 ändring väntar på att skickas.', '1 change sent': '1 ändring skickad',
+  'Too many changes are waiting to be sent. Get back online first.': 'För många ändringar väntar på att skickas. Gå online först.',
+  'One change could not be saved.': 'En ändring kunde inte sparas.',
   'Search recipes': 'Sök recept', 'Imported recipes': 'Importerade recept', Undo: 'Ångra',
   'Undo removes the recipes of one import. Recipes you have edited since, and any in this week’s plan, stay.': 'Ångra tar bort recepten från en import. Recept du har ändrat sedan dess, och de som ligger i veckans plan, blir kvar.',
   'Undo this import?': 'Ångra den här importen?',
+  'Check amounts in saved recipes': 'Kontrollera mängder i sparade recept', 'Check amounts': 'Kontrollera mängder',
+  'Reading every saved recipe again…': 'Läser om alla sparade recept…',
+  'All amounts are already read as well as the app can.': 'Alla mängder är redan lästa så bra appen kan.',
+  'A range like 1-2 msk counts as the larger amount. A copy of everything is saved first, and the recipes stay in their import.': 'Ett intervall som 1-2 msk räknas som den större mängden. En kopia av allt sparas först, och recepten ligger kvar i sin import.',
+  'Fix them': 'Rätta dem',
   'Found no recipes. Each one needs a Title and Ingredients or Steps.': 'Hittade inga recept. Varje recept behöver en titel samt ingredienser eller steg.',
   'Untick what you don’t want. You can edit a recipe afterwards.': 'Avmarkera det du inte vill ha. Du kan redigera ett recept efteråt.',
   'Edit recipe': 'Redigera recept', 'New recipe': 'Nytt recept', Title: 'Titel', Minutes: 'Minuter',
@@ -125,6 +133,11 @@ const P = [
   [/^(\d+) portions(?: · (\d+) min)? · (\d+) ingredients · (\d+) steps( · already saved)?$/, (p, m, i, st, dup) => `${p} portioner${m ? ' · ' + m + ' min' : ''} · ${i} ingredienser · ${st} steg${dup ? ' · redan sparat' : ''}`],
   [/^(.+) · (\d+) (recipes?)$/, (d, n) => `${d} · ${n} recept`, 'name'],
   [/^This removes (\d+) recipes?\. Recipes you have edited since, and any in this week’s plan, stay\. A copy of everything is saved first\.$/, (n) => `Det här tar bort ${n} recept. Recept du har ändrat sedan dess, och de som ligger i veckans plan, blir kvar. En kopia av allt sparas först.`],
+  [/^(\d+) (lines?) in (\d+) (recipes?) can be read better\.$/, (l, _a, r) => `${l} ${+l === 1 ? 'rad' : 'rader'} i ${r} recept kan läsas bättre.`],
+  [/^(\d+) lines fixed in (\d+) recipes$/, (l, r) => `${l} rader rättade i ${r} recept`],
+  [/^was: (.+)$/, (a) => `var: ${a}`],
+  [/^(\d+) changes waiting to be sent\.$/, (n) => `${n} ändringar väntar på att skickas.`],
+  [/^(\d+) changes sent$/, (n) => `${n} ändringar skickade`],
   [/^Remove (\d+)$/, (n) => `Ta bort ${n}`],
   [/^(\d+) removed(?:, (\d+) kept)?$/, (a, b) => `${a} borttagna${b ? ', ' + b + ' kvar' : ''}`],
   [/^Showing the (\d+) best matches of (\d+) recipes\. Name an ingredient above to narrow it down\.$/, (a, b) => `Visar de ${a} bästa träffarna av ${b} recept. Ange en ingrediens ovan för att begränsa.`],
