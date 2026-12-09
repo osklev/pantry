@@ -146,9 +146,20 @@ final class Api
         return [
             'id' => (int) $r['id'], 'title' => $r['title'], 'source' => $r['source'], 'portions' => (int) $r['portions'],
             'minutes' => $r['minutes'] === null ? null : (int) $r['minutes'],
-            'ingredients' => json_decode($r['ingredients'], true) ?: [], 'steps' => json_decode($r['steps'], true) ?: [],
+            'ingredients' => self::liveRefs(json_decode($r['ingredients'], true) ?: []), 'steps' => json_decode($r['steps'], true) ?: [],
             'note' => $r['note'], 'saved' => (bool) $r['saved'],
         ];
+    }
+
+    /** A recipe used by another shows under its current name; if it was deleted the line is just an ingredient again. */
+    private static function liveRefs(array $ings): array
+    {
+        foreach ($ings as &$i) {
+            if (empty($i['ref'])) { unset($i['ref']); continue; }
+            $t = Db::one('SELECT title FROM recipes WHERE id = ? AND saved = 1', [(int) $i['ref']]);
+            if ($t) $i['name'] = $t['title']; else unset($i['ref']);
+        }
+        return $ings;
     }
 
     private static function recipe(int $id): array
@@ -163,8 +174,42 @@ final class Api
         return array_map([self::class, 'recipeRow'], Db::all('SELECT * FROM recipes WHERE saved = 1 ORDER BY title'));
     }
 
+    /** "@Pulled pork" lines arrive with ref = a title: turn them into recipe ids, or say what is wrong. */
+    private static function resolveRefs($list, ?int $self): array
+    {
+        $titles = [];
+        foreach (Db::all('SELECT id, title FROM recipes WHERE saved = 1') as $r) $titles[mb_strtolower(trim($r['title']))] = (int) $r['id'];
+        $out = [];
+        foreach (is_array($list) ? $list : [] as $i) {
+            if (is_array($i) && isset($i['ref'])) {
+                $t = trim((string) $i['ref']);
+                $rid = is_int($i['ref']) ? $i['ref'] : ($titles[mb_strtolower($t)] ?? 0);
+                if (!$rid || !Db::one('SELECT id FROM recipes WHERE id = ? AND saved = 1', [$rid])) {
+                    throw new HttpError(400, 'No saved recipe is called “' . mb_substr($t, 0, 60) . '”. Save that recipe first.');
+                }
+                if (self::reaches($rid, $self)) throw new HttpError(400, 'A recipe can’t use itself, directly or through another recipe.');
+                $i['ref'] = $rid;
+            }
+            $out[] = $i;
+        }
+        return $out;
+    }
+
+    /** Does recipe $from (or anything it uses) use recipe $target? */
+    private static function reaches(int $from, ?int $target, int $depth = 0): bool
+    {
+        if ($target === null || $depth > 6) return false;
+        if ($from === $target) return true;
+        $r = Db::one('SELECT ingredients FROM recipes WHERE id = ?', [$from]);
+        foreach (json_decode($r['ingredients'] ?? '[]', true) ?: [] as $i) {
+            if (!empty($i['ref']) && self::reaches((int) $i['ref'], $target, $depth + 1)) return true;
+        }
+        return false;
+    }
+
     private static function saveRecipe(?int $id, array $b): array
     {
+        $b['ingredients'] = self::resolveRefs($b['ingredients'] ?? [], $id);
         $c = Ai::cleanRecipe($b);
         if (!$c) throw new HttpError(400, 'A recipe needs a title and at least one ingredient.');
         $args = [$c['title'], $c['portions'], $c['minutes'], json_encode($c['ingredients'], JSON_UNESCAPED_UNICODE), json_encode($c['steps'], JSON_UNESCAPED_UNICODE), $c['note']];
@@ -344,7 +389,7 @@ final class Api
         $changes = [];
         Db::pdo()->beginTransaction();
         try {
-            foreach ($rec['ingredients'] as $ing) {
+            foreach (Inv::flatten($rec['ingredients'], Inv::stockMap()) as $ing) {
                 if ($c = Inv::consume($ing, $scale)) $changes[] = $c;
             }
             if ($planId !== null) Db::run("UPDATE plan SET cooked_at = datetime('now') WHERE id = ?", [$planId]);
@@ -366,7 +411,7 @@ final class Api
         foreach ($rows as $pl) {
             $rec = self::recipe((int) $pl['recipe_id']);
             $scale = (float) $pl['portions'] / max(1, $rec['portions']);
-            foreach ($rec['ingredients'] as $ing) {
+            foreach (Inv::flatten($rec['ingredients'], $stock) as $ing) {
                 $k = Inv::key((string) $ing['name']);
                 if ($k === '' || $k === 'water') continue;
                 $d = &$demand[$k];

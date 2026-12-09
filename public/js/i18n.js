@@ -101,7 +101,7 @@ const D = {
   Delete: 'Ta bort', 'Recipe saved': 'Receptet sparat', 'Recipe deleted': 'Receptet borttaget',
   // messages from the server
   'Not found.': 'Hittades inte.', 'Item not found.': 'Varan hittades inte.', 'Give the item a name.': 'Ge varan ett namn.',
-  'Recipe not found.': 'Receptet hittades inte.', 'A recipe needs a title and at least one ingredient.': 'Ett recept behöver en titel och minst en ingrediens.',
+  'Recipe not found.': 'Receptet hittades inte.', 'A recipe can’t use itself, directly or through another recipe.': 'Ett recept kan inte använda sig självt, direkt eller via ett annat recept.', 'Start a line with @ to use another of your recipes, for example @Pulled pork. It shows as a link, and its ingredients go on the shopping list without amounts.': 'Börja en rad med @ för att använda ett annat av dina recept, till exempel @Pulled pork. Det visas som en länk och dess ingredienser hamnar på inköpslistan utan mängd.', 'A recipe needs a title and at least one ingredient.': 'Ett recept behöver en titel och minst en ingrediens.',
   'Pick a recipe.': 'Välj ett recept.', 'That planned dinner is gone.': 'Den planerade middagen finns inte längre.',
   'Plan entry not found.': 'Middagen hittades inte i planen.', 'Missing request header.': 'Saknar förfrågningshuvud.',
   'AI is not set up on the server yet: the ANTHROPIC_API_KEY secret is missing.': 'AI är inte inställt på servern än: hemligheten ANTHROPIC_API_KEY saknas.',
@@ -129,7 +129,8 @@ const P = [
   [/^Cooking with: (.+)$/, (x) => `Lagar med: ${x}`],
   [/^None of your saved recipes use (.+)\.( Ask Claude for ideas\.)?$/, (x, ask) => `Inget av dina sparade recept använder ${x}.${ask ? ' Fråga Claude om idéer.' : ''}`],
   [/^(\d+) of (\d+) in stock$/, (a, b) => `${a} av ${b} i lager`, 'tag'],
-  [/^need (.+)$/, (x) => `saknar ${x}`, 'tag'], [/^more (.+)$/, (x) => `mer ${x}`, 'tag'], [/^uses (.+)$/, (x) => `använder ${x}`, 'tag'],
+  [/^No saved recipe is called “(.+)”\. Save that recipe first\.$/, (x) => `Inget sparat recept heter “${x}”. Spara det receptet först.`],
+  [/^\(need (.+)\)$/, (x) => `(saknar ${x})`], [/^need (.+)$/, (x) => `saknar ${x}`, 'tag'], [/^more (.+)$/, (x) => `mer ${x}`, 'tag'], [/^uses (.+)$/, (x) => `använder ${x}`, 'tag'],
   [/^(?:(\d+) min · )?(\d+) portions · (from Claude|starter recipe|yours)$/, (m, p, s) => `${m ? m + ' min · ' : ''}${p} portioner · ${{ 'from Claude': 'från Claude', 'starter recipe': 'startrecept', yours: 'eget' }[s]}`],
   [/^\(short (.+)\)$/, (x) => `(saknar ${x})`],
   [/^Which dinner should “(.+)” replace\?$/, (x) => `Vilken middag ska “${x}” ersätta?`],

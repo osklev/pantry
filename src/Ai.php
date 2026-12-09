@@ -89,7 +89,9 @@ final class Ai
             if ($name === '') continue;
             $unit = mb_strtolower(trim((string) ($i['unit'] ?? '')));
             $c = Inv::unit($unit);
-            $out[] = ['name' => mb_substr(mb_strtolower($name), 0, 80), 'qty' => self::num($i['qty'] ?? null), 'unit' => $c === 'pcs' ? '' : ($c === 'x' ? mb_substr($unit, 0, 12) : $c)];
+            $row = ['name' => mb_substr(mb_strtolower($name), 0, 80), 'qty' => self::num($i['qty'] ?? null), 'unit' => $c === 'pcs' ? '' : ($c === 'x' ? mb_substr($unit, 0, 12) : $c)];
+            if (isset($i['ref']) && is_int($i['ref']) && $i['ref'] > 0) $row = ['name' => $row['name'], 'qty' => null, 'unit' => '', 'ref' => $i['ref']]; // another recipe: no amount
+            $out[] = $row;
         }
         return array_slice($out, 0, 40);
     }

@@ -247,8 +247,35 @@ final class Inv
     }
 
     /** How well a recipe fits the stock right now. */
-    public static function evaluate(array $recipe, float $portions, array $stock, ?string $today = null): array
+    /** A recipe another recipe points to, with every amount dropped (a used recipe only says what it needs, not how much). */
+    private static function used(array $ing, array $stock, array $seen): ?array
     {
+        if (empty($ing['ref']) || count($seen) >= 4 || in_array((int) $ing['ref'], $seen, true)) return null;
+        if (isset($stock[self::key((string) $ing['name'])])) return null; // already in stock (leftovers): counts as a plain ingredient
+        $r = Db::one('SELECT id, title, portions, ingredients FROM recipes WHERE id = ? AND saved = 1', [(int) $ing['ref']]);
+        if (!$r) return null;
+        $list = json_decode($r['ingredients'], true) ?: [];
+        return ['id' => (int) $r['id'], 'title' => $r['title'], 'portions' => max(1, (int) $r['portions']),
+            'ingredients' => array_map(fn($i) => array_merge($i, ['qty' => null, 'unit' => '']), $list)];
+    }
+
+    /** Ingredient lines with used recipes swapped for their own ingredients (no amounts). */
+    public static function flatten(array $ingredients, array $stock, array $seen = []): array
+    {
+        $out = [];
+        foreach ($ingredients as $ing) {
+            if ($sub = self::used($ing, $stock, $seen)) {
+                foreach (self::flatten($sub['ingredients'], $stock, [...$seen, $sub['id']]) as $x) $out[] = $x;
+            } else {
+                $out[] = $ing;
+            }
+        }
+        return $out;
+    }
+
+    public static function evaluate(array $recipe, float $portions, array $stock, ?string $today = null, array $seen = []): array
+    {
+        if (!$seen && isset($recipe['id'])) $seen = [(int) $recipe['id']];
         $today ??= date('Y-m-d');
         $soon = date('Y-m-d', strtotime($today . ' +4 days'));
         $scale = $portions / max(1, (int) $recipe['portions']);
@@ -259,6 +286,15 @@ final class Inv
         foreach ($recipe['ingredients'] as $ing) {
             $k = self::key((string) $ing['name']);
             if ($k === '' || in_array($k, self::ALWAYS, true)) continue;
+            if ($sub = self::used($ing, $stock, $seen)) {
+                $e = self::evaluate($sub, (float) $sub['portions'], $stock, $today, [...$seen, $sub['id']]);
+                $total += $e['total'];
+                $ok += $e['have'];
+                array_push($missing, ...$e['missing']);
+                array_push($expiring, ...$e['expiring']);
+                $rows[] = $ing + ['status' => $e['missing'] ? 'missing' : 'ok', 'short' => 0.0, 'sub_missing' => array_column($e['missing'], 'name')];
+                continue;
+            }
             [$status, $short] = self::need($stock, $ing, $scale);
             $total++;
             $row = $ing + ['status' => $status, 'short' => round($short, 1)];

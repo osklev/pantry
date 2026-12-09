@@ -76,6 +76,11 @@ function parseLine(line) {
   if (/^(slices?|skiva|skivor)$/.test(unit)) unit = 'slice';
   return { name: m[3].trim(), qty: parseFloat(m[1].replace(',', '.')), unit };
 }
+/** In a recipe, "@Pulled pork" points to another saved recipe (no amount): the server turns the title into the recipe. */
+function parseIng(line) {
+  const m = line.match(/^\s*@\s*(.+?)\s*$/);
+  return m ? { name: m[1], qty: null, unit: '', ref: m[1] } : parseLine(line);
+}
 /** CSV (name,location,qty,unit,expires; header optional) -> items for the review screen. */
 function parseCsv(text) {
   const rows = [];
@@ -468,7 +473,7 @@ async function recipeSheet(id, opts = {}) {
     <div><h2>${esc(r.title)}</h2>
     <p class="muted">${r.minutes ? r.minutes + ' min · ' : ''}${c.portions} portions · ${r.source === 'ai' ? 'from Claude' : r.source === 'starter' ? 'starter recipe' : 'yours'}</p></div>
     ${r.note ? `<div class="note">${esc(r.note)}</div>` : ''}
-    <div>${c.ingredients.map((i) => `<div class="ing"><span class="mark">${mark(i)}</span><span>${esc(i.name)}${i.status === 'short' ? ` <span class="warn">(short ${esc(num(i.short))} ${esc(uLabel(i.unit, i.short))})</span>` : ''}${i.expires ? ' <span class="tag accent">use soon</span>' : ''}</span><span class="q">${esc(i.qty == null ? '' : amount(Math.round(i.qty * sc * 10) / 10, i.unit))}</span></div>`).join('')}</div>
+    <div>${c.ingredients.map((i) => `<div class="ing"><span class="mark">${mark(i)}</span><span>${i.ref ? `<button class="linkbtn" data-ref="${i.ref}">${esc(i.name)}</button>${i.sub_missing?.length ? ` <span class="warn">(need ${esc(i.sub_missing.join(', '))})</span>` : ''}` : esc(i.name)}${i.status === 'short' ? ` <span class="warn">(short ${esc(num(i.short))} ${esc(uLabel(i.unit, i.short))})</span>` : ''}${i.expires ? ' <span class="tag accent">use soon</span>' : ''}</span><span class="q">${esc(i.qty == null ? '' : amount(Math.round(i.qty * sc * 10) / 10, i.unit))}</span></div>`).join('')}</div>
     ${r.steps.length ? `<ol class="steps">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
     <div class="sticky-actions">
       ${planId ? '<button class="btn primary" id="replace">Replace this dinner</button>' : '<button class="btn primary" id="plan">Add to this week</button>'}
@@ -476,6 +481,7 @@ async function recipeSheet(id, opts = {}) {
       ${r.saved ? '<button class="btn" id="edit">Edit</button>' : '<button class="btn" id="keep">Save recipe</button><button class="btn" id="nope">Not this one</button>'}
       <button class="btn" data-close>Close</button>
     </div>`, (d) => {
+    d.querySelectorAll('[data-ref]').forEach((b) => b.addEventListener('click', () => recipeSheet(+b.dataset.ref, { onChange })));
     d.querySelector('#plan')?.addEventListener('click', () => addToWeek(d, r, done));
     d.querySelector('#replace')?.addEventListener('click', () => { d.close(); swapSheet({ planId, title: r.title }, done); });
     d.querySelector('#cooked').onclick = () => attempt(async () => {
@@ -719,7 +725,7 @@ function recipeImport(existing, onChange) {
       if (!found.length) { toast('Found no recipes. Each one needs a Title and Ingredients or Steps.'); return; }
       const drafts = found.map((r) => ({
         title: r.title, portions: r.portions || 2, minutes: r.minutes, note: r.note.slice(0, 300),
-        ingredients: r.ingredients.map(parseLine).filter(Boolean), steps: r.steps,
+        ingredients: r.ingredients.map(parseIng).filter(Boolean), steps: r.steps,
         dup: have.has(r.title.trim().toLowerCase()),
       }));
       d.querySelector('.body').innerHTML = `
@@ -747,7 +753,7 @@ function recipeImport(existing, onChange) {
 }
 
 function recipeEditor(r, onChange) {
-  const ingText = (r?.ingredients || []).map((i) => `${i.qty != null ? num(i.qty) + (i.unit ? ' ' + uLabel(i.unit, i.qty) : '') + ' ' : ''}${i.name}`).join('\n');
+  const ingText = (r?.ingredients || []).map((i) => i.ref ? `@${i.name}` : `${i.qty != null ? num(i.qty) + (i.unit ? ' ' + uLabel(i.unit, i.qty) : '') + ' ' : ''}${i.name}`).join('\n');
   sheet(`
     <h2>${r ? 'Edit recipe' : 'New recipe'}</h2>
     <form id="f" class="stack">
@@ -755,6 +761,7 @@ function recipeEditor(r, onChange) {
       <div class="row"><label class="field grow">Portions<input type="number" name="portions" min="1" value="${r?.portions ?? 2}"></label>
         <label class="field grow">Minutes<input type="number" name="minutes" min="1" value="${r?.minutes ?? ''}"></label></div>
       <label class="field">Ingredients, one per line (amount, unit, name)<textarea name="ing" placeholder="200 g spaghetti&#10;3 cloves garlic&#10;salt" required>${esc(ingText)}</textarea></label>
+      <p class="muted">Start a line with @ to use another of your recipes, for example @Pulled pork. It shows as a link, and its ingredients go on the shopping list without amounts.</p>
       <label class="field">Steps, one per line<textarea name="steps">${esc((r?.steps || []).join('\n'))}</textarea></label>
       <label class="field">Note (optional, e.g. baby tip)<input type="text" name="note" maxlength="300" value="${esc(r?.note ?? '')}"></label>
       <div class="sticky-actions"><button class="btn primary" type="submit">Save</button>
@@ -765,7 +772,7 @@ function recipeEditor(r, onChange) {
       const f = e.target;
       const body = {
         title: f.title.value, portions: +f.portions.value || 2, minutes: f.minutes.value ? +f.minutes.value : null, note: f.note.value,
-        ingredients: f.ing.value.split('\n').map(parseLine).filter(Boolean),
+        ingredients: f.ing.value.split('\n').map(parseIng).filter(Boolean),
         steps: f.steps.value.split('\n').map((s) => s.trim()).filter(Boolean),
       };
       attempt(async () => { await api(r ? `/recipes/${r.id}` : '/recipes', { method: r ? 'PUT' : 'POST', body }); d.close(); (onChange || route)(); toast('Recipe saved'); });

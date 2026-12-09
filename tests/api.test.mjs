@@ -249,6 +249,31 @@ try {
     assert.deepEqual(parseRecipes('just some text'), []);
   });
 
+  await test('a recipe can use another recipe: a link, its ingredients checked and shopped without amounts', async () => {
+    const pulled = await ok('/recipes', 'POST', { title: 'Zorbo pulled pork', portions: 4, ingredients: [{ name: 'zorbo roast', qty: 1, unit: 'kg' }, { name: 'quuxspice', qty: null, unit: '' }], steps: ['Cook it.'] });
+    const bao = await ok('/recipes', 'POST', { title: 'Bao buns', portions: 4, ingredients: [{ name: 'bao flour', qty: 300, unit: 'g' }, { name: 'x', qty: 5, unit: 'g', ref: 'zorbo PULLED pork' }], steps: ['Fill.'] });
+    assert.equal((await api('/recipes', 'POST', { title: 'Broken', ingredients: [{ name: 'x', ref: 'No such recipe' }] })).status, 400);
+    assert.equal((await api(`/recipes/${bao.id}`, 'PUT', { title: 'Bao buns', ingredients: [{ name: 'x', ref: 'Bao buns' }] })).status, 400, 'itself');
+    assert.equal((await api(`/recipes/${pulled.id}`, 'PUT', { title: 'Zorbo pulled pork', ingredients: [{ name: 'x', ref: 'Bao buns' }] })).status, 400, 'a loop');
+    const c = await ok(`/recipes/${bao.id}/check`);
+    const row = c.ingredients.find((i) => i.ref === pulled.id);
+    assert.equal(row.name, 'Zorbo pulled pork');
+    assert.equal(row.qty, null);
+    assert.equal(row.status, 'missing');
+    assert.deepEqual(row.sub_missing.sort(), ['quuxspice', 'zorbo roast']);
+    assert.ok(c.missing.some((m) => m.name === 'zorbo roast'));
+    await ok('/plan', 'POST', { recipe_id: bao.id });
+    const shop = (await ok('/shopping')).plan.map((x) => x.name);
+    assert.ok(shop.includes('zorbo roast') && shop.includes('quuxspice') && shop.includes('bao flour'));
+    assert.ok(!shop.includes('Zorbo pulled pork') && !shop.includes('zorbo pulled pork'));
+    await ok('/items', 'POST', { name: 'Zorbo pulled pork', location: 'freezer' }); // leftovers in the freezer
+    const again = await ok(`/recipes/${bao.id}/check`);
+    assert.equal(again.ingredients.find((i) => i.ref === pulled.id).status, 'ok');
+    assert.ok(!(await ok('/shopping')).plan.some((x) => x.name === 'zorbo roast'));
+    await ok(`/recipes/${pulled.id}`, 'DELETE');
+    assert.equal((await ok('/recipes')).find((r) => r.id === bao.id).ingredients[1].ref, undefined, 'a deleted recipe turns back into a plain line');
+  });
+
   await test('demo mode: each visitor gets a private English sample household, with reset', async () => {
     const call = async (cookie, path, method = 'GET', body) => {
       const res = await fetch(`http://127.0.0.1:${DEMO}/api${path}`, { method, body: body ? JSON.stringify(body) : undefined, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'pantry', ...(cookie ? { Cookie: cookie } : {}) } });
