@@ -709,6 +709,52 @@ async function viewMore() {
   });
 }
 
+/** Suggestions while typing a line that starts with @ in a recipe: saved recipe titles, plus any extra titles (e.g. the other recipes in an import). */
+function refComplete(ta, extraTitles = () => [], skipTitle = () => '') {
+  let saved = null;
+  const box = document.createElement('div');
+  box.className = 'suggest'; box.hidden = true; box.setAttribute('role', 'listbox'); box.setAttribute('aria-label', 'Recipe suggestions');
+  ta.closest('label').after(box);
+  let hits = [], at = -1, start = 0, end = 0;
+  const hide = () => { box.hidden = true; hits = []; at = -1; };
+  const mark = () => box.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-selected', String(i === at)));
+  const pick = (title) => {
+    ta.setRangeText(`@${title}`, start, end, 'end');
+    ta.focus();
+    hide();
+  };
+  async function update() {
+    const v = ta.value, pos = ta.selectionStart;
+    start = v.lastIndexOf('\n', pos - 1) + 1;
+    const eol = v.indexOf('\n', pos);
+    end = eol === -1 ? v.length : eol;
+    const m = v.slice(start, end).match(/^(\s*)@\s*(.*)$/);
+    if (!m || pos < start + m[1].length + 1) return hide();
+    start += m[1].length;
+    const q = m[2].trim().toLowerCase();
+    saved ??= await api('/recipes').then((r) => r.map((x) => x.title), () => []);
+    const skip = skipTitle().trim().toLowerCase();
+    const seen = new Set();
+    const all = [...extraTitles(), ...saved].map((x) => x.trim()).filter((x) => x && x.toLowerCase() !== skip && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()));
+    hits = [...all.filter((x) => x.toLowerCase().startsWith(q)), ...all.filter((x) => !x.toLowerCase().startsWith(q) && x.toLowerCase().includes(q))].slice(0, 6);
+    if (!hits.length || (hits.length === 1 && hits[0].toLowerCase() === q)) return hide();
+    at = -1;
+    box.innerHTML = hits.map((x, i) => `<button type="button" role="option" data-i="${i}">${esc(x)}</button>`).join('');
+    box.hidden = false;
+    mark();
+  }
+  ta.addEventListener('input', update);
+  ta.addEventListener('click', update);
+  ta.addEventListener('blur', () => setTimeout(hide, 150));
+  ta.addEventListener('keydown', (e) => {
+    if (box.hidden || !hits.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length; mark(); }
+    else if ((e.key === 'Enter' || e.key === 'Tab') && at >= 0) { e.preventDefault(); pick(hits[at]); }
+    else if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); hide(); }
+  });
+  box.addEventListener('pointerdown', (e) => { const b = e.target.closest('button'); if (b) { e.preventDefault(); pick(hits[+b.dataset.i]); } });
+}
+
 /** Paste one or more recipes as text, check what was understood, save them all. */
 function recipeImport(existing, onChange) {
   const have = new Set(existing.map((t) => t.trim().toLowerCase()));
@@ -719,6 +765,7 @@ function recipeImport(existing, onChange) {
       <label class="field">Recipes<textarea name="text" rows="12" required></textarea></label>
       <div class="sticky-actions"><button class="btn primary" type="submit">Read recipes</button><button class="btn" type="button" data-close>Cancel</button></div>
     </form>`, (d) => {
+    refComplete(d.querySelector('textarea[name=text]'), () => parseRecipes(d.querySelector('textarea[name=text]').value).map((r) => r.title));
     d.querySelector('#f').onsubmit = (e) => {
       e.preventDefault();
       const found = parseRecipes(e.target.text.value);
@@ -767,6 +814,7 @@ function recipeEditor(r, onChange) {
       <div class="sticky-actions"><button class="btn primary" type="submit">Save</button>
         ${r ? '<button class="btn danger" type="button" id="del">Delete</button>' : ''}<button class="btn" type="button" data-close>Cancel</button></div>
     </form>`, (d) => {
+    refComplete(d.querySelector('textarea[name=ing]'), () => [], () => d.querySelector('input[name=title]').value);
     d.querySelector('#f').onsubmit = (e) => {
       e.preventDefault();
       const f = e.target;
