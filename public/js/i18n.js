@@ -119,6 +119,9 @@ const n1 = (n, one, many) => (Number(n) === 1 ? one : many);
 const P = [
   [/^(\d+) portions(?: · (\d+) min)? · (\d+) ingredients · (\d+) steps( · already saved)?$/, (p, m, i, st, dup) => `${p} portioner${m ? ' · ' + m + ' min' : ''} · ${i} ingredienser · ${st} steg${dup ? ' · redan sparat' : ''}`],
   [/^(\d+) recipes saved$/, (n) => `${n} recept sparade`],
+  [/^Saving (\d+) of (\d+)…$/, (a, b) => `Sparar ${a} av ${b}…`],
+  [/^(\d+) saved, (\d+) already saved$/, (a, b) => `${a} sparade, ${b} fanns redan`],
+  [/^(\d+) saved, (\d+) failed\. ?(.*)$/, (a, b, why) => `${a} sparade, ${b} misslyckades. ${why}`],
   // [regex, replacement(…groups), required parent class]
   [/^(\d+) items in fridge, freezer, pantry and spice rack$/, (n) => `${n} ${n1(n, 'vara', 'varor')} i kyl, frys, skafferi och kryddhylla`],
   [/^(\d+) to use soon$/, (n) => `${n} att använda snart`],

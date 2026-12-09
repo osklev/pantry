@@ -28,6 +28,7 @@ final class Api
 
             ['GET', '#^/recipes$#', fn() => self::recipes()],
             ['POST', '#^/recipes$#', fn() => self::saveRecipe(null, $body)],
+            ['POST', '#^/recipes/bulk$#', fn() => self::bulkRecipes($body)],
             ['PUT', '#^/recipes/(\d+)$#', fn($m) => self::saveRecipe((int) $m[1], $body)],
             ['DELETE', '#^/recipes/(\d+)$#', fn($m) => ['deleted' => Db::run('DELETE FROM recipes WHERE id = ?', [$m[1]])]],
             ['POST', '#^/recipes/(\d+)/keep$#', fn($m) => self::keep((int) $m[1])],
@@ -222,6 +223,37 @@ final class Api
         return ['id' => $id];
     }
 
+    /** Import many at once: one transaction, titles you already have are skipped, and a bad one doesn't stop the rest. */
+    private static function bulkRecipes(array $b): array
+    {
+        $have = [];
+        foreach (Db::all('SELECT title FROM recipes WHERE saved = 1') as $r) $have[mb_strtolower(trim($r['title']))] = true;
+        $saved = $skipped = $failed = 0;
+        $why = null;
+        $pdo = Db::pdo();
+        $pdo->beginTransaction();
+        try {
+            foreach (array_slice(is_array($b['recipes'] ?? null) ? $b['recipes'] : [], 0, 100) as $r) {
+                if (!is_array($r)) { $failed++; continue; }
+                $key = mb_strtolower(trim((string) ($r['title'] ?? '')));
+                if ($key !== '' && isset($have[$key])) { $skipped++; continue; }
+                try {
+                    self::saveRecipe(null, $r);
+                    $have[$key] = true;
+                    $saved++;
+                } catch (HttpError $e) {
+                    $failed++;
+                    $why ??= $e->getMessage();
+                }
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+        return ['saved' => $saved, 'skipped' => $skipped, 'failed' => $failed, 'why' => $why];
+    }
+
     private static function keep(int $id): array
     {
         Db::run('UPDATE recipes SET saved = 1 WHERE id = ?', [$id]);
@@ -255,7 +287,8 @@ final class Api
             if ($anchors && !Inv::usesAnchors($r['ingredients'], $anchors)) continue;
             $e = Inv::evaluate($r, $p, $stock);
             unset($e['ingredients']);
-            $out[] = ['recipe' => $r] + $e;
+            // The cards only need the title and time, so the ingredients and steps of every recipe stay on the server.
+            $out[] = ['recipe' => array_intersect_key($r, array_flip(['id', 'title', 'source', 'portions', 'minutes']))] + $e;
         }
         usort($out, fn($a, $b) => $b['score'] <=> $a['score'] ?: strcmp($a['recipe']['title'], $b['recipe']['title']));
         return ['portions' => $p, 'results' => $out];

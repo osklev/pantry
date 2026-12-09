@@ -800,7 +800,7 @@ function recipeImport(existing, onChange) {
         </form>`;
       d.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => d.close()));
       d.querySelectorAll('.imp input').forEach((c) => c.addEventListener('change', () => c.closest('.imp').classList.toggle('off', !c.checked)));
-      const shown = () => [...d.querySelectorAll('.imp')].filter((l) => !l.hidden);
+      const shown = () => [...d.querySelectorAll('.imp')].filter((l) => !l.hidden && !drafts[+l.querySelector('input').dataset.n].dup);
       const mark = (list, v) => list.forEach((l) => { const c = l.querySelector('input'); c.checked = v; l.classList.toggle('off', !v); });
       d.querySelector('#rfilter')?.addEventListener('input', (ev) => { const q = ev.target.value.trim().toLowerCase(); d.querySelectorAll('.imp').forEach((l) => { l.hidden = !!q && !l.dataset.t.includes(q); }); });
       d.querySelector('#rall')?.addEventListener('click', () => mark(shown(), true));
@@ -809,10 +809,19 @@ function recipeImport(existing, onChange) {
         ev.preventDefault();
         const keep = [...d.querySelectorAll('.imp input:checked')].map((c) => drafts[+c.dataset.n]);
         if (!keep.length) { d.close(); return; }
+        const btn = d.querySelector('#rev button[type=submit]');
+        btn.disabled = true;
         attempt(async () => {
-          for (const r of keep) await api('/recipes', { method: 'POST', body: { title: r.title, portions: r.portions, minutes: r.minutes, note: r.note, ingredients: r.ingredients, steps: r.steps } });
-          d.close(); (onChange || route)(); toast(keep.length === 1 ? 'Recipe saved' : `${keep.length} recipes saved`);
-        });
+          let saved = 0, skipped = 0, failed = 0, why = '';
+          for (let i = 0; i < keep.length; i += 40) {
+            btn.textContent = `Saving ${Math.min(i + 40, keep.length)} of ${keep.length}…`;
+            const part = keep.slice(i, i + 40).map((r) => ({ title: r.title, portions: r.portions, minutes: r.minutes, note: r.note, ingredients: r.ingredients, steps: r.steps }));
+            const res = await api('/recipes/bulk', { method: 'POST', body: { recipes: part } });
+            saved += res.saved; skipped += res.skipped; failed += res.failed; why ||= res.why || '';
+          }
+          d.close(); (onChange || route)();
+          toast(failed ? `${saved} saved, ${failed} failed. ${why}` : skipped ? `${saved} saved, ${skipped} already saved` : saved === 1 ? 'Recipe saved' : `${saved} recipes saved`);
+        }).finally(() => { btn.disabled = false; });
       };
     };
     d.querySelector('#f').onsubmit = (e) => {

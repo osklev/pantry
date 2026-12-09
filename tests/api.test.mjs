@@ -239,6 +239,20 @@ try {
     assert.ok((await ok('/recipes')).some((r) => r.title === 'Spaghetti bolognese'));
   });
 
+  await test('bulk recipe import: one request, titles already saved are skipped, a bad one does not stop the rest', async () => {
+    const mk = (n) => ({ title: `Bulk ${n}`, portions: 4, minutes: 20, note: 'Source: https://example.com', ingredients: [{ name: 'ris', qty: 3, unit: 'dl' }, { name: 'lök', qty: 1, unit: '' }], steps: [] });
+    const list = Array.from({ length: 60 }, (_, n) => mk(n));
+    list.push({ title: 'No ingredients', ingredients: [] }, { title: 'Bad ref', ingredients: [{ name: 'x', ref: 'Does not exist' }] });
+    const a = await ok('/recipes/bulk', 'POST', { recipes: list });
+    assert.deepEqual([a.saved, a.skipped, a.failed], [60, 0, 2]);
+    const b = await ok('/recipes/bulk', 'POST', { recipes: [mk(1), mk(2), mk(999)] });
+    assert.deepEqual([b.saved, b.skipped, b.failed], [1, 2, 0]);
+    const all = await ok('/recipes');
+    assert.equal(all.filter((r) => r.title.startsWith('Bulk ')).length, 61);
+    const s = await ok('/suggest');
+    const hit = s.results.find((r) => r.recipe.title === 'Bulk 5');
+    assert.ok(hit && !('ingredients' in hit.recipe) && hit.recipe.minutes === 20, 'suggest cards carry only title and time');
+  });
   await test('pasted recipe text is split into recipes (Swedish and English labels)', async () => {
     const sv = parseRecipes('RECEPT 1\nTitel: Pasta\nPortioner: 3\nMinuter: 20\nIngredienser:\n300 g spagetti\n2 klyftor vitlök\nSteg:\nKoka.\nBlanda.\nNotering: Hacka fint.\n\nRECEPT 2\nTitel: Soppa\nIngredienser:\n1 st lök\nSteg:\n1. Fräs.');
     assert.equal(sv.length, 2);
