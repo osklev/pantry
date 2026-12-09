@@ -27,5 +27,26 @@ s = s.replace("  RewriteRule ^api(/.*)?$ api/index.php [L,QSA]",
 "  RewriteRule ^(src|data)(/|$) - [F]\n  RewriteRule ^config\\.php$ - [F]\n  RewriteRule ^api(/.*)?$ api/index.php [L,QSA]")
 open(p, 'w').write(s)
 PY
+
+# Visitor counting (Umami, same website as the portfolio): allow its script and endpoint, add the tags to index.html.
+cp "$here/scripts/demo-analytics.js" "$out/demo-analytics.js"
+python3 - "$out" <<'PY'
+import sys
+out = sys.argv[1]
+ID = "3ad71f61-e13d-4ab7-98f5-3ea4bf7c93ed"  # not a secret: it is in every page's source on oskarlevinson.co
+p = out + "/.htaccess"
+s = open(p).read()
+s = s.replace("script-src 'self';", "script-src 'self' https://cloud.umami.is;").replace(
+    "connect-src 'self';", "connect-src 'self' https://cloud.umami.is https://api-gateway.umami.dev;")
+assert "cloud.umami.is" in s and "api-gateway.umami.dev" in s
+open(p, "w").write(s)
+p = out + "/index.html"
+s = open(p).read()
+tags = ('<script src="demo-analytics.js"></script>\n'
+        '<script defer src="https://cloud.umami.is/script.js" data-website-id="' + ID + '"'
+        ' data-domains="oskarlevinson.co,www.oskarlevinson.co" data-before-send="umamiGate" data-do-not-track="true"></script>\n')
+assert "</head>" in s
+open(p, "w").write(s.replace("</head>", tags + "</head>", 1))
+PY
 grep -q "RewriteRule ^(src|data)" "$out/.htaccess" || { echo "Could not patch .htaccess" >&2; exit 1; }
 echo "Demo built in $out"
