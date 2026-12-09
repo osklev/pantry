@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { parseRecipes } from '../public/js/recipeparse.js';
+import { parseRecipes, parseRecipeCsv } from '../public/js/recipeparse.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dir = mkdtempSync(join(tmpdir(), 'pantry-test-'));
@@ -247,6 +247,15 @@ try {
     const en = parseRecipes('Title: Eggs\nServings: 2\nIngredients:\n- 4 eggs\nMethod:\nBoil\n\nTitle: Toast\nIngredients:\n2 slices bread');
     assert.deepEqual(en.map((r) => r.title), ['Eggs', 'Toast']);
     assert.deepEqual(parseRecipes('just some text'), []);
+    const csv = '﻿"Titel","URL","Portioner","Minuter","Antal ingredienser","Ingredienser"\r\n"Pasta, enkel ""kväll""","https://www.koket.se/pasta","4","25","2","3 dl ris (typ sushi) | 1 st lök"\r\n"Tom","","","","0",""\r\n';
+    const rc = parseRecipeCsv(csv);
+    assert.equal(rc.length, 1);
+    assert.equal(rc[0].title, 'Pasta, enkel "kväll"');
+    assert.deepEqual([rc[0].portions, rc[0].minutes], [4, 25]);
+    assert.deepEqual(rc[0].ingredients, ['3 dl ris (typ sushi)', '1 st lök']);
+    assert.equal(rc[0].note, 'Source: https://www.koket.se/pasta');
+    assert.equal(parseRecipeCsv('a;b\n1;2').length, 0);
+    assert.equal(parseRecipeCsv('Title;Ingredients\nSoppa;1 lök | salt').length, 1);
   });
 
   await test('a recipe can use another recipe: a link, its ingredients checked and shopped without amounts', async () => {

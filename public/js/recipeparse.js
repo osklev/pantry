@@ -60,3 +60,56 @@ function put(r, key, value) {
   else if (key === 'steps') r.steps.push(v);
   else if (key === 'note') r.note = (r.note ? r.note + ' ' : '') + v;
 }
+
+const CSV_COLS = [
+  ['title', /^(titel|title|namn|name|recept|recipe)$/i],
+  ['url', /^(url|länk|lank|link|källa|source)$/i],
+  ['portions', /^(portioner|portion|portions|servings|serves)$/i],
+  ['minutes', /^(minuter|minutes|tid|time)$/i],
+  ['ingredients', /^(ingredienser|ingredients)$/i],
+  ['steps', /^(steg|steps|method|instructions)$/i],
+  ['note', /^(notering|anteckning|note|notes)$/i],
+];
+
+function csvRows(text) {
+  const t = String(text).replace(/^﻿/, '');
+  const first = t.split(/\r\n|\r|\n/, 1)[0] || '';
+  const sep = (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ';' : ',';
+  const rows = [];
+  let row = [], cell = '', q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"' && t[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === sep) { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  row.push(cell); rows.push(row);
+  return rows.map((r) => r.map((x) => x.trim())).filter((r) => r.some(Boolean));
+}
+
+/** A CSV with a header row (Titel, URL, Portioner, Minuter, Ingredienser, ...) -> the same drafts as parseRecipes.
+ *  Ingredients (and steps) in one cell are separated by | or line breaks. A URL becomes the note "Source: ...". */
+export function parseRecipeCsv(text) {
+  const rows = csvRows(text);
+  if (rows.length < 2) return [];
+  const at = {};
+  rows[0].forEach((h, n) => { const hit = CSV_COLS.find(([k, re]) => !(k in at) && re.test(h)); if (hit) at[hit[0]] = n; });
+  if (!('title' in at) || !('ingredients' in at)) return [];
+  const list = (s) => String(s || '').split(/\s\|\s|\||\r\n|\r|\n/).map((x) => x.replace(bullet, '').trim()).filter(Boolean);
+  const out = [];
+  for (const r of rows.slice(1)) {
+    const g = (k) => (k in at ? (r[at[k]] ?? '') : '');
+    const r0 = blank();
+    r0.title = g('title').slice(0, 120);
+    const p = parseInt(g('portions'), 10), m = parseInt(g('minutes'), 10);
+    r0.portions = p > 0 ? p : null; r0.minutes = m > 0 ? m : null;
+    r0.ingredients = list(g('ingredients'));
+    r0.steps = list(g('steps'));
+    const url = /^https?:\/\//i.test(g('url')) ? g('url') : '';
+    r0.note = [g('note'), url && `Source: ${url}`].filter(Boolean).join(' ');
+    if (r0.title && (r0.ingredients.length || r0.steps.length)) out.push(r0);
+  }
+  return out;
+}

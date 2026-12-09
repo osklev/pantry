@@ -23,5 +23,6 @@ He chose no login. Keep the API capped (`ai_calls_per_day`) and the site noindex
 - Spices and anything without a tracked amount are have / don't-have. Units: g, kg, ml, dl, l, tbsp, tsp, pieces;
   anything else (cloves, bunch) counts as "present is enough".
 - Public demo (9 Dec 2026): `scripts/build-demo.sh` + `src/Demo.php`, published inside the portfolio repo at site/pantry-app/ (the portfolio deploy empties its web root, so the demo ships with it). Private copy per visitor, no AI key, noindex. Rebuild it after app changes. The build adds the portfolio's Umami counting (page view + first visit per tab, `scripts/demo-analytics.js`; same opt-out as the site). Live check (9 Dec 2026): oskarlevinson.co is served through nginx and ignores `Header` lines from .htaccess, so the demo's CSP, noindex and referrer headers are not sent there (the meta robots tag still is); Rewrite and Require rules do work.
+- Recipe import (Cook > Import) takes pasted text or a CSV file (header row Title, URL, Portions, Minutes, Ingredients separated by |; URL goes into the note as "Source: ..."); CSV imports start with nothing ticked and have a title filter (Dec 2026).
 - Never commit config.php or data/.
 - `npm test` starts the real app on a throwaway database with a fake AI service (tests/fake-ai.php).

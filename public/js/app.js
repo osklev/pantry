@@ -1,6 +1,6 @@
 // Pantry: a small single-page app. Vanilla JS, no build step.
 import { lang, setLang, locale, uLabel } from './i18n.js';
-import { parseRecipes } from './recipeparse.js';
+import { parseRecipes, parseRecipeCsv } from './recipeparse.js';
 
 const $app = document.getElementById('app');
 const state = { settings: { portions: 3, meals: 5, household: '', ai: false }, stockFilter: 'all', stockSearch: '', ideas: [], wish: '', anchors: [] };
@@ -775,29 +775,36 @@ function recipeImport(existing, onChange) {
     <p class="muted">Paste one or more recipes. Each starts with Title, then Portions, Minutes, Ingredients (one per line), Steps (one per line) and an optional Note. Several recipes can follow each other.</p>
     <form id="f" class="stack">
       <label class="field">Recipes<textarea name="text" rows="12" required></textarea></label>
+      <label class="btn block">Or choose a CSV file<input type="file" accept=".csv,text/csv,text/plain" hidden id="rcsv"></label>
+      <p class="muted">CSV: a header row with Title, URL, Portions, Minutes and Ingredients (separated by |). The URL is saved in the note.</p>
       <div class="sticky-actions"><button class="btn primary" type="submit">Read recipes</button><button class="btn" type="button" data-close>Cancel</button></div>
     </form>`, (d) => {
     refComplete(d.querySelector('textarea[name=text]'), () => parseRecipes(d.querySelector('textarea[name=text]').value).map((r) => r.title));
-    d.querySelector('#f').onsubmit = (e) => {
-      e.preventDefault();
-      const found = parseRecipes(e.target.text.value);
-      if (!found.length) { toast('Found no recipes. Each one needs a Title and Ingredients or Steps.'); return; }
+    const review = (found, picky) => {
       const drafts = found.map((r) => ({
         title: r.title, portions: r.portions || 2, minutes: r.minutes, note: r.note.slice(0, 300),
         ingredients: r.ingredients.map(parseIng).filter(Boolean), steps: r.steps,
         dup: have.has(r.title.trim().toLowerCase()),
       }));
+      const on = (r) => !r.dup && !picky;
       d.querySelector('.body').innerHTML = `
         <h2>Check before saving</h2>
         <p class="muted">Untick what you don’t want. You can edit a recipe afterwards.</p>
-        <form id="rev" class="stack">${drafts.map((r, n) => `
-          <label class="imp ${r.dup ? 'off' : ''}"><input type="checkbox" name="keep" data-n="${n}" ${r.dup ? '' : 'checked'}>
+        <form id="rev" class="stack">${drafts.length > 8 ? `
+          <input type="search" id="rfilter" placeholder="Filter by title">
+          <div class="row"><button class="btn grow" type="button" id="rall">Select shown</button><button class="btn grow" type="button" id="rnone">Select none</button></div>` : ''}${drafts.map((r, n) => `
+          <label class="imp ${on(r) ? '' : 'off'}" data-t="${esc(r.title.toLowerCase())}"><input type="checkbox" name="keep" data-n="${n}" ${on(r) ? 'checked' : ''}>
             <span class="main"><span class="name">${esc(r.title)}</span>
               <span class="sub">${r.portions} portions${r.minutes ? ' · ' + r.minutes + ' min' : ''} · ${r.ingredients.length} ingredients · ${r.steps.length} steps${r.dup ? ' · already saved' : ''}</span></span></label>`).join('')}
           <div class="sticky-actions"><button class="btn primary" type="submit">Save recipes</button><button class="btn" type="button" data-close>Cancel</button></div>
         </form>`;
       d.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => d.close()));
       d.querySelectorAll('.imp input').forEach((c) => c.addEventListener('change', () => c.closest('.imp').classList.toggle('off', !c.checked)));
+      const shown = () => [...d.querySelectorAll('.imp')].filter((l) => !l.hidden);
+      const mark = (list, v) => list.forEach((l) => { const c = l.querySelector('input'); c.checked = v; l.classList.toggle('off', !v); });
+      d.querySelector('#rfilter')?.addEventListener('input', (ev) => { const q = ev.target.value.trim().toLowerCase(); d.querySelectorAll('.imp').forEach((l) => { l.hidden = !!q && !l.dataset.t.includes(q); }); });
+      d.querySelector('#rall')?.addEventListener('click', () => mark(shown(), true));
+      d.querySelector('#rnone')?.addEventListener('click', () => mark([...d.querySelectorAll('.imp')], false));
       d.querySelector('#rev').onsubmit = (ev) => {
         ev.preventDefault();
         const keep = [...d.querySelectorAll('.imp input:checked')].map((c) => drafts[+c.dataset.n]);
@@ -807,6 +814,18 @@ function recipeImport(existing, onChange) {
           d.close(); (onChange || route)(); toast(keep.length === 1 ? 'Recipe saved' : `${keep.length} recipes saved`);
         });
       };
+    };
+    d.querySelector('#f').onsubmit = (e) => {
+      e.preventDefault();
+      const found = parseRecipes(e.target.text.value);
+      if (!found.length) { toast('Found no recipes. Each one needs a Title and Ingredients or Steps.'); return; }
+      review(found);
+    };
+    d.querySelector('#rcsv').onchange = async (e) => {
+      const file = e.target.files[0]; if (!file) return;
+      const found = parseRecipeCsv(await file.text());
+      if (!found.length) { toast('Found no recipes in that file. It needs a header row with Title and Ingredients.'); return; }
+      review(found, true);
     };
   });
 }
