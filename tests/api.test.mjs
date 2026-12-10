@@ -340,6 +340,20 @@ try {
     assert.deepEqual(left, { 'opt ris': 300, 'opt chili': 2 }, 'the required one is used, the optional one is left alone');
     await ok('/plan/clear', 'POST');
   });
+  await test('the icons the page and the manifest point to all exist', async () => {
+    const get = (path) => fetch(`http://127.0.0.1:${APP}/${path}`);
+    const manifest = await (await get('manifest.webmanifest')).json();
+    const files = new Set([...manifest.icons.map((i) => i.src), 'favicon.svg', 'icon-180.png']);
+    for (const f of files) {
+      const res = await get(f);
+      assert.equal(res.status, 200, `${f} is served`);
+      const bytes = Buffer.from(await res.arrayBuffer());
+      if (f.endsWith('.png')) {
+        assert.equal(bytes.readUInt32BE(16), bytes.readUInt32BE(20), `${f} is square`);
+        assert.equal(bytes[25], 2, `${f} has no transparency (colour type RGB), as the home screen needs`);
+      }
+    }
+  });
   await test('every change moves a counter the other phone can ask for', async () => {
     const get = async () => (await fetch(`http://127.0.0.1:${APP}/api/rev`, { headers: { 'X-Requested-With': 'pantry' } })).headers.get('X-Pantry-Rev');
     const before = await get();

@@ -97,3 +97,10 @@ not taken from stock when you cook. The recipe editor writes it back as "ev …"
 the portfolio repo (that deploys it). It needs one secret in this repo: `PORTFOLIO_TOKEN`, a fine-grained personal access token with
 access to `osklev/portfolio` only and the permission *Contents: Read and write* (GitHub, your profile, Settings, Developer settings,
 Personal access tokens, Fine-grained tokens). Without it the job only warns, and the demo can still be rebuilt by hand.
+
+## Icons
+
+`public/favicon.svg` (tab size, drawn by hand and kept simple) and the home-screen icons `public/icon-*.png` show a cupboard with its
+door ajar and jars on the shelves. The PNGs are made from `icons/app-icon.svg` and `icons/app-icon-maskable.svg` by
+`scripts/make-icons.sh` (needs `rsvg-convert`; the PNGs are committed). They are full-bleed squares on purpose: the phone rounds
+the corners itself. A phone keeps the icon it had when "Add to Home Screen" was used, so after a change remove the shortcut and add it again.
